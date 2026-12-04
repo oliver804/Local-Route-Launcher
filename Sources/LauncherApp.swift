@@ -184,6 +184,7 @@ struct LauncherView: View {
                 Text(model.text("后台服务"))
                 Spacer()
                 Text(model.backendStatus)
+                    .foregroundStyle(model.kind == .kiroCrew && model.backendOK ? Palette.accent : Palette.faint)
             }.font(.system(size: 11)).foregroundStyle(Palette.faint)
             HStack {
                 Text(model.checkedAt.map { model.text("最近检查 ") + $0.formatted(date: .omitted, time: .standard) }
@@ -456,16 +457,18 @@ private struct TargetUpdateBadge: View {
 
     var body: some View {
         let title = TargetUpdateCopy.label(version, language: model.language)
-        Button { NSWorkspace.shared.open(TargetReleases.officialPage(model.kind)) } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.up.circle")
-                Text(title).lineLimit(1)
-            }
-            .font(.system(size: compact ? 9 : 11))
-            .padding(.horizontal, compact ? 4 : 6).padding(.vertical, 3)
-            .foregroundStyle(Palette.accent)
-            .background(Palette.accent.opacity(0.12), in: Capsule())
-        }.buttonStyle(.plain).help(title).accessibilityLabel(title)
+        if let page = TargetReleases.officialPage(model.kind) {
+            Button { NSWorkspace.shared.open(page) } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.up.circle")
+                    Text(title).lineLimit(1)
+                }
+                .font(.system(size: compact ? 9 : 11))
+                .padding(.horizontal, compact ? 4 : 6).padding(.vertical, 3)
+                .foregroundStyle(Palette.accent)
+                .background(Palette.accent.opacity(0.12), in: Capsule())
+            }.buttonStyle(.plain).help(title).accessibilityLabel(title)
+        }
     }
 }
 

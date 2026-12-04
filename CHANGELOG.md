@@ -1,5 +1,10 @@
 # Changelog / 更新日志
 
+## 未发布 / Unreleased
+
+- macOS 新增 Kiro Crew 独立启动配置。连接检查可识别本次启动的 Gateway 和它直接启动的模型引擎的代理连接。复用已有 Gateway 时显示「后台代理未确认」。
+- Add a Kiro Crew launch profile on macOS. Connection checks detect when the newly launched Gateway or its direct model engine connects to the selected proxy. The backend proxy status stays unconfirmed when Crew reuses an existing Gateway.
+
 ## 1.5.1 — 2026-12-02
 
 - Improve main window startup and reopening on macOS (#8).

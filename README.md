@@ -174,6 +174,8 @@ make dmg         # 生成 DMG、源码 ZIP 和校验文件
 make verify      # 验证安装包、签名与图标
 ```
 
+从本地源码构建的 macOS 应用还提供 **Kiro Crew** 的独立代理配置，默认安装路径为 `/Applications/KiroCrew.app`。可在主窗口或菜单栏启动和停止 Kiro Crew。发送消息时，在主窗口点击「查看代理情况」。若本次启动的 Gateway 或其直接启动的模型引擎连接到所选代理，界面会显示「观察到后台代理连接」。若复用已有 Gateway，或仅观察到经 `kiro-cli` 中转的模型进程连接，界面会显示「后台代理未确认」。代理连通性检查会向 `kiro.dev` 发送不带账号凭据的 HEAD 请求。
+
 应用输出到 `build/release/<architecture>/`，发布文件输出到 `dist/1.5.1/`。[`VERSION`](VERSION) 是构建版本的唯一来源。
 
 `make integration`、`make ui` 需要已登录的 macOS 图形会话，仅操作独立测试应用与窗口；`make previews` 可生成模拟数据界面预览。

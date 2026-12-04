@@ -173,6 +173,8 @@ make dmg         # Create DMG, source ZIP, and checksums
 make verify      # Validate the package, signature, and icon
 ```
 
+A macOS build from this local source tree also includes a **Kiro Crew** proxy profile. Its default app path is `/Applications/KiroCrew.app`. Start or stop Crew from the main window or menu bar. To check its backend connection, send a message in Crew and run the connection check in the main window. The launcher reports a connection when it observes the newly launched Gateway or its direct model engine using the selected proxy. The status stays unconfirmed if Crew reuses an existing Gateway or only a model process launched through `kiro-cli` connects. The reachability check sends a HEAD request to `kiro.dev` without account credentials.
+
 The app is written to `build/release/<architecture>/`, and release files to `dist/1.5.1/`. [`VERSION`](VERSION) is the single build-version source.
 
 `make integration` and `make ui` require a logged-in macOS graphical session and only operate dedicated test apps and windows. `make previews` renders previews using sample data.
@@ -191,7 +193,7 @@ The installer is written to `dist/1.5.1/`. Tests use an isolated fixture, not a 
 
 ## Privacy and license
 
-No login, telemetry, or automatic uploads; settings stay on your device. Connection checks send a HEAD request to `chatgpt.com` through the configured proxy without account credentials. Reports are displayed locally; remove private paths, internal addresses, and other sensitive details before sharing. [Privacy](docs/PRIVACY.en.md) · [Security](SECURITY.md)
+No login, telemetry, or automatic uploads; settings stay on your device. Connection checks send a HEAD request to the selected app’s website through the configured proxy without account credentials. Reports are displayed locally; remove private paths, internal addresses, and other sensitive details before sharing. [Privacy](docs/PRIVACY.en.md) · [Security](SECURITY.md)
 
 **Author: Oliver** · [oliver804x@gmail.com](mailto:oliver804x@gmail.com)<br>
 **License: [MIT](LICENSE)** · [Changelog](CHANGELOG.md)
