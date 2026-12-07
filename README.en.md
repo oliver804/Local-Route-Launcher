@@ -18,7 +18,7 @@
   <a href="https://github.com/oliver804/Local-Route-Launcher/issues">Report an issue</a>
 </p>
 
-> Current stable release: [v1.5.2](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.5.2). Improves main window startup and reopening on macOS.
+> Current stable release: [v1.5.2](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.5.2). Fixes update badges that could remain visible after an app was updated.
 
 ## Screenshots
 
