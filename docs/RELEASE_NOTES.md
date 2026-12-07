@@ -1,4 +1,4 @@
-## Local Route Launcher 1.5.1
+## Local Route Launcher 1.5.2
 
-- 改善 macOS 主窗口的启动与恢复。([#8](https://github.com/oliver804/Local-Route-Launcher/issues/8))
-- Improve main window startup and reopening on macOS.
+- 修复应用更新后仍显示旧提示的问题。
+- Fixed update badges that could remain visible after an app was updated.

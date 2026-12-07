@@ -1,5 +1,10 @@
 # Changelog / 更新日志
 
+## 1.5.2
+
+- 修复应用更新后仍显示旧提示的问题。
+- Fixed update badges that could remain visible after an app was updated.
+
 ## 1.5.1 — 2026-12-02
 
 - Improve main window startup and reopening on macOS (#8).
