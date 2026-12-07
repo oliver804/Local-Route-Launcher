@@ -72,6 +72,29 @@ enum UpdateTests {
         check(TargetReleases.chatGPTVersion(appcast, architecture: "x86_64", system: supportedOS) == nil, "Reject mismatched appcast hardware")
         check(TargetReleases.chatGPTVersion(appcast.replacingOccurrences(of: "13.0", with: "14.0"), architecture: "arm64", system: supportedOS) == nil, "Respect appcast minimum OS")
         check(TargetReleases.chatGPTVersion(appcast.replacingOccurrences(of: "<item>", with: "<item><sparkle:channel>beta</sparkle:channel>"), architecture: "arm64", system: supportedOS) == nil, "Exclude beta appcast items")
+        let googlePlatform = ReleaseUpdate.MacArchitecture.current == .arm64 ? "darwin-arm" : "darwin-x64"
+        let scopedGoogle = google.replacingOccurrences(of: "darwin-arm", with: googlePlatform)
+        let singleApp = await TargetReleases.check([.antigravity]) { url in
+            precondition(url == TargetReleases.google, "Launching Antigravity must not query OpenAI")
+            return scopedGoogle
+        }
+        check(singleApp == [.antigravity: "2.35.2"], "Ignore unrelated apps even on a shared feed")
+        _ = await TargetReleases.check([.chatgpt]) { url in
+            precondition(url == TargetReleases.openAI, "Launching ChatGPT must not query Google")
+            return nil
+        }
+
+        let bundle = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app")
+        let contents = bundle.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: bundle) }
+        let plist = contents.appendingPathComponent("Info.plist")
+        for version in ["26.1120.50956", "26.1120.50957"] {
+            let data = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version], format: .binary, options: 0)
+            try data.write(to: plist, options: .atomic)
+            check(TargetApplication.installedVersion(at: bundle) == version, "Read the installed version again after in-place update")
+        }
+
         var clock = Calendar(identifier: .gregorian)
         clock.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
         func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {

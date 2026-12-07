@@ -97,11 +97,28 @@ public sealed partial class MainWindow : Window
     }
     private async Task LaunchCurrent()
     {
-        if (settings.ApplicationPath.Length == 0) await Detect();
+        var target = Target;
+        var path = settings.ApplicationPath;
+        if (path.Length == 0) await Detect();
+        else if (target.Id == "chatgpt" && ChatGPTPackage.IsMatch(path) && !WindowsPlatform.IsCompatible(path, target.Id))
+        {
+            // Store upgrades may remove the versioned executable saved in the profile.
+            var registered = (await WindowsPlatform.Discover(target.Id)).Where(candidate => ChatGPTPackage.IsMatch(candidate)).ToArray();
+            if (registered.Length == 1) SaveDraft(registered[0]);
+        }
         SaveDraft();
-        var endpoint = Endpoint(Profile(settings.SelectedApplication));
-        await WindowsPlatform.Launch(settings.ApplicationPath, endpoint, settings.SelectedApplication);
-        launchEndpoints[settings.SelectedApplication] = endpoint;
+        var endpoint = Endpoint(Profile(target.Id));
+        await WindowsPlatform.Launch(settings.ApplicationPath, endpoint, target.Id);
+        launchEndpoints[target.Id] = endpoint;
+        _ = CheckTargetUpdatesAfterLaunch(target);
+    }
+
+    private async Task CheckTargetUpdatesAfterLaunch(TargetApp target)
+    {
+        // Let the launch action finish and refresh the installed version before checking online.
+        await Task.Yield();
+        try { await CheckTargetUpdates(target); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { }
     }
     private static SolidColorBrush Color(string hex) => new((System.Windows.Media.Color)ColorConverter.ConvertFromString(hex));
     public MainWindow(bool smokeMode = false)

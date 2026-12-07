@@ -187,7 +187,16 @@ struct TargetApplication {
         self.url = url
         self.executable = executable
         self.identifier = identifier
-        self.version = info["CFBundleShortVersionString"] as? String ?? L10n.text("未知版本", language: language)
+        // Bundle metadata can remain cached when an updater replaces an app at the same path.
+        self.version = Self.installedVersion(at: url) ?? L10n.text("未知版本", language: language)
+    }
+
+    static func installedVersion(at url: URL) -> String? {
+        let plist = url.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let info = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any]
+        else { return nil }
+        return info["CFBundleShortVersionString"] as? String
     }
 }
 

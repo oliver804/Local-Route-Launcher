@@ -229,6 +229,8 @@ final class LauncherModel: ObservableObject {
         } catch { notify(L10n.error(error, language: language).replacingOccurrences(of: "ChatGPT.app", with: kind.bundleName + ".app").replacingOccurrences(of: "ChatGPT", with: kind.name), error: true) }
     }
 
+    var didLaunch: (() -> Void)?
+
     func start() {
         guard !busy else { return }
         do {
@@ -249,6 +251,7 @@ final class LauncherModel: ObservableObject {
                     _ = try await ApplicationControl.launch(target, endpoint: endpoint)
                     updateRunning()
                     launchedEndpoint = endpoint
+                    didLaunch?()
                     notify(text("已携带代理设置启动 ChatGPT。可点击“查看代理情况”确认实际连接。"))
                 } catch { notify(L10n.error(error, language: language).replacingOccurrences(of: "ChatGPT.app", with: kind.bundleName + ".app").replacingOccurrences(of: "ChatGPT", with: kind.name), error: true) }
             }
@@ -402,7 +405,8 @@ final class LauncherStore: ObservableObject {
     }
     @Published private var targetVersions: [ApplicationKind: String] = [:]
     private var checkedChatGPTPath: String?
-    private var checkingTargets = false
+    private var checkingAllTargets = false
+    private var checkingTargetKinds: Set<ApplicationKind> = []
     private var lastAutomaticCheck: Date?
     private var updateTimer: Timer?
     private let allowsTargetChecks: Bool
@@ -421,7 +425,7 @@ final class LauncherStore: ObservableObject {
         if !startup {
             guard let lastAutomaticCheck, UpdateSchedule.isDue(at: now, after: lastAutomaticCheck) else { return }
         }
-        guard !updates.checking, !checkingTargets else { return }
+        guard !updates.checking, !checkingAllTargets else { return }
         lastAutomaticCheck = now
         async let launcher = updates.check()
         async let gost: Void = checkGostReleases()
@@ -447,17 +451,32 @@ final class LauncherStore: ObservableObject {
     }
 
     func checkTargetUpdates() async {
-        guard allowsTargetChecks, !checkingTargets else { return }
-        checkingTargets = true
-        defer { checkingTargets = false }
-        let path = models[.chatgpt]!.appPath
+        guard !checkingAllTargets else { return }
+        checkingAllTargets = true
+        defer { checkingAllTargets = false }
+        await checkTargetUpdates(Set(ApplicationKind.allCases))
+    }
+
+    private func checkTargetUpdates(_ requested: Set<ApplicationKind>) async {
+        guard allowsTargetChecks else { return }
+        let kinds = requested.subtracting(checkingTargetKinds)
+        guard !kinds.isEmpty else { return }
+        checkingTargetKinds.formUnion(kinds)
+        defer { checkingTargetKinds.subtract(kinds) }
+
+        let chatGPTPath = kinds.contains(.chatgpt) ? models[.chatgpt]!.appPath : nil
         async let supportsChatGPT = Task.detached(priority: .utility) {
-            guard let target = try? TargetApplication(path: path, kind: .chatgpt) else { return false }
+            guard let path = chatGPTPath, let target = try? TargetApplication(path: path, kind: .chatgpt) else { return false }
             return TargetReleases.supportsChatGPT(target)
         }.value
-        let versions = await TargetReleases.check()
-        checkedChatGPTPath = await supportsChatGPT ? path : nil
-        targetVersions = versions
+        let versions = await TargetReleases.check(kinds)
+        if let chatGPTPath {
+            let supported = await supportsChatGPT
+            checkedChatGPTPath = supported ? chatGPTPath : nil
+        }
+        for kind in kinds {
+            targetVersions[kind] = versions[kind]
+        }
     }
     @Published var theme: AppTheme {
         didSet {
@@ -494,6 +513,12 @@ final class LauncherStore: ObservableObject {
             updateTimer = timer
         }
         for model in models.values {
+            let kind = model.kind
+            model.didLaunch = { [weak self] in
+                guard let self, self.allowsTargetChecks else { return }
+                self.objectWillChange.send()
+                Task { [weak self] in await self?.checkTargetUpdates([kind]) }
+            }
             model.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         }
     }

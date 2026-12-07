@@ -141,13 +141,14 @@ enum TargetReleases {
         } catch { return false }
     }
 
-    static func check() async -> [ApplicationKind: String] {
-        async let html = read(google)
-        async let xml = read(openAI)
+    static func check(_ kinds: Set<ApplicationKind>, readFeed: @escaping @Sendable (URL) async -> String? = { await TargetReleases.read($0) }) async -> [ApplicationKind: String] {
+        let googleKinds = kinds.subtracting([.chatgpt])
+        async let html = googleKinds.isEmpty ? nil : readFeed(google)
+        async let xml = kinds.contains(.chatgpt) ? readFeed(openAI) : nil
         let architecture = ReleaseUpdate.MacArchitecture.current.rawValue
         var result: [ApplicationKind: String] = [:]
         if let html = await html {
-            for kind in [ApplicationKind.antigravity, .antigravityIDE] {
+            for kind in googleKinds {
                 result[kind] = googleVersion(html, kind: kind, platform: architecture == "arm64" ? "darwin-arm" : "darwin-x64")
             }
         }
