@@ -11,7 +11,11 @@ public static class WindowsPlatform
     // Fixed scripts only; no host, port, or application path is interpolated into PowerShell.
     private static async Task<string> RunScript(string script)
     {
-        var info = new ProcessStartInfo(PowerShell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo(PowerShell)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = new System.Text.UTF8Encoding(false), StandardErrorEncoding = new System.Text.UTF8Encoding(false)
+        };
         foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; " + script }) info.ArgumentList.Add(a);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("ProcessReadFailed");
         var output = process.StandardOutput.ReadToEndAsync();
