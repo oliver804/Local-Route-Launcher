@@ -2,7 +2,7 @@
 <p align="center">macOS 和 Windows 上的按应用代理配置工具</p>
 
 <p align="center">
-  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0"><img src="https://img.shields.io/badge/version-1.6.0-168570" alt="Version 1.6.0"></a>
+  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.1"><img src="https://img.shields.io/badge/version-1.6.1-168570" alt="Version 1.6.1"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-333333" alt="macOS 13+">
   <img src="https://img.shields.io/badge/macOS-arm64_%7C_x86__64-333333" alt="Apple Silicon and Intel">
   <img src="https://img.shields.io/badge/Windows-10%2F11_x64-0078D4" alt="Windows 10 / 11 x64">
@@ -11,14 +11,14 @@
 <p align="center">
   <b>简体中文</b> · <a href="README.en.md">English</a><br>
   <a href="https://oliver804.github.io/Local-Route-Launcher/">官网</a> ·
-  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0">下载安装</a> ·
+  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.1">下载安装</a> ·
   <a href="https://github.com/oliver804/Local-Route-Launcher/releases">版本记录</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#常见问题">常见问题</a> ·
   <a href="https://github.com/oliver804/Local-Route-Launcher/issues">反馈问题</a>
 </p>
 
-> 当前稳定版：[v1.6.0](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0)。Mac 和 Windows 均支持代理管理。macOS 14 及以上支持 Gemini 和 Muse，Windows x64 提供实验性支持。已安装早期 v1.6.0 的用户请重新下载安装包。
+> [v1.6.1](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.1) 修复部分中文 Windows 环境下应用无法启动或运行状态显示错误的问题。
 
 ## 预览
 
@@ -33,7 +33,7 @@
   </tr>
 </table>
 
-<sub>macOS v1.6.0。截图使用示例私网地址，实际部署请使用服务器公网 IP 或已解析的域名。</sub>
+<sub>macOS 界面。截图使用示例私网地址，实际部署请使用服务器公网 IP 或已解析的域名。</sub>
 
 <table>
   <tr><th width="50%">远程代理服务器列表</th><th width="50%">GOST 服务管理</th></tr>
@@ -53,7 +53,7 @@
   <tr><td><img src="docs/images/windows-dark.png" alt="Windows 深色模式" width="100%"></td><td><img src="docs/images/windows-light.png" alt="Windows 浅色模式" width="100%"></td></tr>
 </table>
 
-<sub>Windows v1.6.0，使用发布测试的默认配置。</sub>
+<sub>Windows 界面，使用发布测试的默认配置。</sub>
 </details>
 
 ## 简介
@@ -80,13 +80,13 @@ Local Route Launcher 是一款开源桌面工具，可为兼容的 ChatGPT、Ant
 
 | 版本 | 运行环境 | 下载 |
 | --- | --- | --- |
-| **v1.6.0** | Apple Silicon · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.0/Local-Route-Launcher-1.6.0-arm64.dmg) |
-| **v1.6.0** | Intel · x86_64 · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.0/Local-Route-Launcher-1.6.0-x86_64.dmg) |
-| **v1.6.0** | Windows 10 1809+ / Windows 11 · x64 | [下载 EXE 安装包](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.0/Local-Route-Launcher-1.6.0-windows-x64-setup.exe) |
+| **v1.6.1** | Apple Silicon · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.1/Local-Route-Launcher-1.6.1-arm64.dmg) |
+| **v1.6.1** | Intel · x86_64 · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.1/Local-Route-Launcher-1.6.1-x86_64.dmg) |
+| **v1.6.1** | Windows 10 1809+ / Windows 11 · x64 | [下载 EXE 安装包](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.1/Local-Route-Launcher-1.6.1-windows-x64-setup.exe) |
 
 在苹果菜单 →「关于本机」查看芯片：Apple M 系列选 **arm64**，Intel 处理器选 **x86_64**。两种安装包都要求 macOS 13+。
 
-打开 DMG，将 **Local Route Launcher** 拖入 **Applications（应用程序）**。[发布页面](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0)同时提供源码包和 SHA-256 校验文件。
+打开 DMG，将 **Local Route Launcher** 拖入 **Applications（应用程序）**。[发布页面](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.1)同时提供源码包和 SHA-256 校验文件。
 
 > macOS 14 及以上支持 Gemini 和 Muse，Windows x64 提供实验性支持。两平台均支持可识别的 **Electron 版 ChatGPT、Antigravity App 和 Antigravity IDE**，目标应用也必须提供适用于本机芯片的版本；Intel Mac 需要目标应用的 Intel 或通用版本，启动器不能让仅支持 Apple Silicon 的应用在 Intel 上运行。旧版原生 ChatGPT 仍不支持。
 
@@ -176,7 +176,7 @@ make dmg         # 生成 DMG、源码 ZIP 和校验文件
 make verify      # 验证安装包、签名与图标
 ```
 
-应用输出到 `build/release/<architecture>/`，发布文件输出到 `dist/1.6.0/`。[`VERSION`](VERSION) 是构建版本的唯一来源。
+应用输出到 `build/release/<architecture>/`，发布文件输出到 `dist/1.6.1/`。[`VERSION`](VERSION) 是构建版本的唯一来源。
 
 `make integration`、`make ui` 需要已登录的 macOS 图形会话，仅操作独立测试应用与窗口；`make previews` 可生成模拟数据界面预览。
 
@@ -188,7 +188,7 @@ make verify      # 验证安装包、签名与图标
 ./scripts/build-windows.ps1 -Test
 ```
 
-安装包输出到 `dist/1.6.0/`。测试使用隔离应用，不操作真实 ChatGPT 账号。
+安装包输出到 `dist/1.6.1/`。测试使用隔离应用，不操作真实 ChatGPT 账号。
 
 欢迎提交 [Issue](https://github.com/oliver804/Local-Route-Launcher/issues) 或 PR。开发细节参见[贡献指南](CONTRIBUTING.md)、[架构说明](docs/ARCHITECTURE.md)和[发布指南](docs/RELEASING.md)。
 

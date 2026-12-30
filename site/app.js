@@ -27,8 +27,8 @@ function renderPreview() {
     ? `${system} preview · light / dark`
     : `${system} 界面预览 · 深浅外观`;
   document.querySelector('.product-stage figcaption').textContent = english
-    ? `${system} v${platform === 'mac' ? '1.6.0' : '1.5.0'} · sample data`
-    : `${system} v${platform === 'mac' ? '1.6.0' : '1.5.0'} · 示例数据`;
+    ? `${system} · sample data`
+    : `${system} · 示例数据`;
 }
 
 if (preview) {
