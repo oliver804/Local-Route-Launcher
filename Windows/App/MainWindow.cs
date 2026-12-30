@@ -18,7 +18,6 @@ public sealed partial class MainWindow : Window
     private Action? translateReport;
     private string backendStatus = "";
     private DateTimeOffset? lastCheckedAt;
-    private TextBox host = null!, port = null!;
     private TextBlock status = null!, appPath = null!;
     private StackPanel panel = null!, options = null!;
     private readonly Style roundedButtonStyle = RoundedButtonStyle();
@@ -28,13 +27,27 @@ public sealed partial class MainWindow : Window
     private Brush background = null!, card = null!, ink = null!, muted = null!, accent = null!, field = null!;
     private Brush remoteSidebar = null!, remoteLine = null!, remoteTile = null!, remoteFaint = null!, remoteSelected = null!,
         remotePrimary = null!, remoteLink = null!, remoteAmber = null!, remoteWarning = null!, remoteRed = null!, remoteError = null!;
-    private readonly Dictionary<string, (string Host, string Port)> drafts = [];
     private readonly Dictionary<string, string> runningSignatures = [];
     private readonly Dictionary<string, ProxyEndpoint> launchEndpoints = [];
     private readonly System.Windows.Threading.DispatcherTimer monitor = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly NativeRoutes nativeRoutes = new();
+    private bool routeFailureShown;
     private bool polling;
     private TargetApp Target => TargetApp.Get(settings.SelectedApplication);
-    private string T(string key) => Strings.Get(key, settings.ResolvedLanguage).Replace("ChatGPT.exe", Target.Executable).Replace("ChatGPT", Target.Name).Replace("OpenAI", "OpenAI / Google");
+    private string T(string key) => key switch
+    {
+        "RouteUnavailable" => Rc("无法启用按应用代理。请检查网络服务和 WinDivert 驱动是否可用。", "Could not enable app routing. Check the service and WinDivert driver."),
+        "RouteDriverBlocked" => Rc("Windows 阻止了 WinDivert 驱动加载。请保留系统安全设置。", "Windows blocked the WinDivert driver. Leave system security settings enabled."),
+        "RoutePortBusy" => Rc("网络组件无法监听本地端口，请检查 34010 端口是否被占用。", "The relay could not start. Check if local port 34010 is in use."),
+        "RouteAccessDenied" => Rc("当前账户无权启动网络服务。请使用首次授权的 Windows 账户。", "Use the Windows account that first enabled the routing service."),
+        "RouteCancelled" => Rc("已取消授权，未更改网络服务。", "Approval cancelled. No changes to the routing service."),
+        "RouteSetupFailed" => Rc("安装网络服务失败。请完整解压测试包，并检查管理员授权。", "Service installation failed. Extract all files and check administrator approval."),
+        "RouteRemoveFailed" => Rc("卸载网络服务失败。请确认两款应用已退出，稍后再试。", "Could not remove the service. Close both apps and try again."),
+        "RouteBusy" => Rc("网络服务仍在使用中，请稍后重试。", "The routing service is still busy. Try again shortly."),
+        "InvalidApplication" when Target.Native => Rc("请选择已安装的应用程序", "Select the installed application") + " · " + Target.Executable,
+        "Arguments" when Target.Native => Rc("代理规则", "Proxy rule"),
+        _ => Strings.Get(key, settings.ResolvedLanguage).Replace("ChatGPT.exe", Target.Executable).Replace("ChatGPT", Target.Name).Replace("OpenAI", "OpenAI / Google / Meta")
+    };
     private bool Running(string id) => runningSignatures.GetValueOrDefault(id, "").Length > 0;
     private ProxyEndpoint? RouteEndpoint(string id, AppProfile profile)
     {
@@ -46,28 +59,16 @@ public sealed partial class MainWindow : Window
         try { return Endpoint(Profile(settings.SelectedApplication)); }
         catch (ArgumentException) { return null; }
     }
-    private string Route(string id, AppProfile profile) => RouteEndpoint(id, profile)?.DisplayAddress ?? Rc("请检查代理设置", "Check proxy settings");
-    private AppProfile Profile(string id) => id == settings.SelectedApplication ? new(settings.Host, settings.Port, settings.ApplicationPath, settings.RemoteProxyId) : settings.Profiles?.GetValueOrDefault(id) ?? new();
+    private string Route(string id, AppProfile profile) => RouteEndpoint(id, profile)?.DisplayAddress ?? Rc("请先选择代理", "Select a proxy first");
+    private AppProfile Profile(string id) => settings.Profile(id);
     private void SelectApp(string id)
     {
         if (busy || (id == settings.SelectedApplication && !showingRemote)) return;
         showingRemote = false;
-        SaveEditorDraft();
         if (id != settings.SelectedApplication) settings = settings.Select(id);
         if (!smoke) { try { settings.Save(); } catch { notice = "OperationFailed"; } }
         ClearResults();
-        Build(); RestoreDraft(); SetupTray();
-    }
-    private void RestoreDraft()
-    {
-        if (drafts.TryGetValue(settings.SelectedApplication, out var draft)) { host.Text = draft.Host; port.Text = draft.Port; }
-        if (sourceDrafts.TryGetValue(settings.SelectedApplication, out var source))
-            sourceChoice.SelectedItem = sourceChoice.Items.OfType<SourceOption>().FirstOrDefault(x => x.Id == source);
-    }
-    private void SaveEditorDraft()
-    {
-        drafts[settings.SelectedApplication] = (host.Text, port.Text);
-        sourceDrafts[settings.SelectedApplication] = (sourceChoice.SelectedItem as SourceOption)?.Id;
+        Build(); SetupTray();
     }
     private async Task Poll()
     {
@@ -77,6 +78,11 @@ public sealed partial class MainWindow : Window
         {
             var rows = await WindowsPlatform.Processes();
             if (busy) return;
+            if (nativeRoutes.Active && !nativeRoutes.Alive && !routeFailureShown)
+            {
+                routeFailureShown = true;
+                MessageBox.Show(this, Rc("网络组件已退出，应用可能直连。请关闭 Gemini 和 Muse 后重新启动。", "The routing engine stopped. Apps may connect directly. Close and relaunch Gemini and Muse."));
+            }
             bool changed = false;
             foreach (var target in TargetApp.All)
             {
@@ -90,7 +96,14 @@ public sealed partial class MainWindow : Window
                     if (target.Id == settings.SelectedApplication) ClearResults();
                 }
             }
-            if (changed) { SaveEditorDraft(); Build(); RestoreDraft(); SetupTray(); }
+            foreach (var target in TargetApp.All.Where(t => t.Native && !Running(t.Id)))
+            {
+                if (busy) break;
+                if (!rows.Any(row => string.Equals(row.Path, Profile(target.Id).ApplicationPath, StringComparison.OrdinalIgnoreCase)) &&
+                    !launchEndpoints.ContainsKey(target.Id)) await nativeRoutes.Disable(target.Id);
+            }
+            if (!nativeRoutes.Active) routeFailureShown = false;
+            if (changed) { Build(); SetupTray(); }
         }
         catch { /* Keep last observed state; explicit checks report unavailable process access. */ }
         finally { polling = false; }
@@ -104,11 +117,12 @@ public sealed partial class MainWindow : Window
         {
             // Store upgrades may remove the versioned executable saved in the profile.
             var registered = (await WindowsPlatform.Discover(target.Id)).Where(candidate => ChatGPTPackage.IsMatch(candidate)).ToArray();
-            if (registered.Length == 1) SaveDraft(registered[0]);
+            if (registered.Length == 1) SavePath(registered[0]);
         }
-        SaveDraft();
+        ClearResults();
         var endpoint = Endpoint(Profile(target.Id));
-        await WindowsPlatform.Launch(settings.ApplicationPath, endpoint, target.Id);
+        var pid = await WindowsPlatform.Launch(settings.ApplicationPath, endpoint, target.Id, nativeRoutes);
+        runningSignatures[target.Id] = pid.ToString();
         launchEndpoints[target.Id] = endpoint;
         _ = CheckTargetUpdatesAfterLaunch(target);
     }
@@ -126,6 +140,7 @@ public sealed partial class MainWindow : Window
         smoke = smokeMode;
         try { settings = smoke ? new Settings { Language = "en" } : Settings.Load(); }
         catch { settings = new Settings(); notice = "InvalidSettings"; }
+        settings = settings.MigrateProxies();
         Title = "Local Route Launcher"; Width = 1070; Height = 720; MinWidth = 940; MinHeight = 640;
         WindowStyle = WindowStyle.None;
         System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome
@@ -140,7 +155,7 @@ public sealed partial class MainWindow : Window
         SourceInitialized += (_, _) => System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle)?.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled) => { if (m == 0x8001) { Reveal(); handled = true; } return IntPtr.Zero; });
         Closing += OnClosing;
         if (!smoke) SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
-        Closed += (_, _) => { SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged; updateCancellation.Cancel(); trayWindow?.Close(); monitor.Stop(); updateTimer.Stop(); tray?.Dispose(); };
+        Closed += (_, _) => { nativeRoutes.Dispose(); SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged; updateCancellation.Cancel(); trayWindow?.Close(); monitor.Stop(); updateTimer.Stop(); tray?.Dispose(); };
         monitor.Tick += async (_, _) => await Poll();
         if (!smoke)
         {
@@ -159,18 +174,22 @@ public sealed partial class MainWindow : Window
     internal void VerifyProfiles()
     {
         if (!smoke) throw new InvalidOperationException("Smoke mode required.");
-        host.Text = "localhost"; port.Text = "8080"; SaveDraft();
+        var proxy = Guid.NewGuid();
+        settings = settings.PutManual(proxy, "Example", new ProxyEndpoint("localhost", "8080", true));
+        Build();
+        sourceChoice.SelectedItem = sourceChoice.Items.OfType<SourceOption>().Single(x => x.Id == proxy);
+        SelectApp("gemini");
+        if (RouteEndpointForSettings() != null) throw new Exception("Unassigned app inherited another proxy");
+        sourceChoice.SelectedItem = sourceChoice.Items.OfType<SourceOption>().Single(x => x.Id == proxy);
+        SelectApp("muse");
+        if (RouteEndpointForSettings() != null) throw new Exception("Muse inherited Gemini selection");
         SelectApp("antigravity");
-        if (port.Text != "7890") throw new Exception("Cross-app settings leaked");
-        host.Text = "127.0.0.1"; port.Text = "7891"; SaveDraft();
-        port.Text = "7892"; // Unsaved edits survive selection and language changes.
-        SelectApp("antigravityIDE");
-        if (port.Text != "7890") throw new Exception("IDE defaults leaked");
-        SelectApp("antigravity");
-        if (port.Text != "7892" || settings.Port != "7891") throw new Exception("Draft was lost or saved implicitly");
+        if (RouteEndpointForSettings()?.Port != 7890) throw new Exception("Legacy profile changed");
         settings = settings with { Language = "ar" }; SavePreferences();
-        if (port.Text != "7892" || FlowDirection != FlowDirection.RightToLeft) throw new Exception("Global language change lost draft or RTL");
-        if (host.FlowDirection != FlowDirection.LeftToRight || port.FlowDirection != FlowDirection.LeftToRight) throw new Exception("Endpoint direction changed");
+        if (FlowDirection != FlowDirection.RightToLeft) throw new Exception("RTL lost");
+        showingRemote = true; Build();
+        if (panel.Children.Count < 3) throw new Exception("Proxy manager did not render");
+        SelectApp("gemini");
         var languageMenu = tray?.ContextMenuStrip?.Items.OfType<Forms.ToolStripMenuItem>().FirstOrDefault(item => item.Text?.EndsWith(" / Language", StringComparison.Ordinal) == true);
         if (languageMenu == null || languageMenu.DropDownItems.Count != 10 || languageMenu.DropDownItems.OfType<Forms.ToolStripMenuItem>().Count(item => item.Checked) != 1)
             throw new Exception("Tray language options do not match the global preference");
@@ -179,49 +198,45 @@ public sealed partial class MainWindow : Window
             var appearanceMenu = tray?.ContextMenuStrip?.Items.OfType<Forms.ToolStripMenuItem>().Single(item => item.Name == "appearance");
             var index = mode == "system" ? 0 : mode == "light" ? 1 : 2;
             ((Forms.ToolStripMenuItem)appearanceMenu!.DropDownItems[index]).PerformClick();
-            if (settings.Theme != mode || port.Text != "7892") throw new Exception("Tray theme did not preserve draft and preference");
+            if (settings.Theme != mode || settings.RemoteProxyId != proxy) throw new Exception("Tray theme did not preserve selection and preference");
             var updated = tray!.ContextMenuStrip!.Items.OfType<Forms.ToolStripMenuItem>().Single(item => item.Name == "appearance");
             if (!((Forms.ToolStripMenuItem)updated.DropDownItems[index]).Checked) throw new Exception("Tray theme checkmark is stale");
         }
         if (tray!.ContextMenuStrip!.Items.OfType<Forms.ToolStripMenuItem>().All(item => item.Text != "GitHub")) throw new Exception("Missing GitHub tray entry");
         SelectApp("chatgpt");
-        if (port.Text != "8080") throw new Exception("Legacy app profile lost");
+        if (RouteEndpointForSettings()?.Port != 8080) throw new Exception("Legacy app profile lost");
         settings = settings with { Language = "en" }; SavePreferences();
         var saved = settings;
-        host.Text = "http://invalid";
-        try { SaveDraft("unexpected.exe"); throw new Exception("Invalid draft accepted"); }
+        try { settings = settings.PutManual(Guid.NewGuid(), "invalid", new ProxyEndpoint("http://invalid", "80")); throw new Exception("Invalid endpoint accepted"); }
         catch (ArgumentException) { }
         if (settings != saved) throw new Exception("Failed validation changed the saved profile");
-        host.Text = saved.Host;
     }
     internal async Task VerifyBusyControls()
     {
         if (!smoke) throw new InvalidOperationException("Smoke mode required.");
-        host.Text = "draft.local"; port.Text = "8080";
         var original = settings;
         var completion = new TaskCompletionSource();
         var operation = Work(() => completion.Task, "Ready");
         try
         {
-            if (host.IsEnabled || port.IsEnabled || options.IsEnabled || actions.Any(button => button.IsEnabled))
+            if (sourceChoice.IsEnabled || options.IsEnabled || actions.Any(button => button.IsEnabled))
                 throw new InvalidOperationException("Controls remained editable during an operation.");
             SetLanguage(settings.Language == "en" ? "zh-CN" : "en");
             SetTheme(settings.Theme == "dark" ? "light" : "dark");
             if (settings != original) throw new InvalidOperationException("Preferences changed during an operation.");
         }
         finally { completion.SetResult(); await operation; }
-        if (!host.IsEnabled || !port.IsEnabled || !options.IsEnabled || actions.Any(button => button != startButton && button != stopButton && !button.IsEnabled) || host.Text != "draft.local" || port.Text != "8080")
+        if (!sourceChoice.IsEnabled || !options.IsEnabled || actions.Any(button => button != startButton && button != stopButton && !button.IsEnabled) || settings != original)
             throw new InvalidOperationException("Controls or unsaved input were not restored.");
         await Work(() => throw new InvalidOperationException("Test failure"), "Ready");
-        if (!host.IsEnabled || !options.IsEnabled || host.Text != "draft.local")
+        if (!sourceChoice.IsEnabled || !options.IsEnabled || settings != original)
             throw new InvalidOperationException("Failed operation lost input or left controls disabled.");
     }
     private void SystemAppearanceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         Dispatcher.BeginInvoke(() => {
             if (quitting || busy || settings.Theme != "system") return;
-            var draftHost = host.Text; var draftPort = port.Text;
-            Build(); host.Text = draftHost; port.Text = draftPort; RefreshAuxiliaryWindows();
+            Build(); RefreshAuxiliaryWindows();
         });
     }
     private bool IsDark()
@@ -249,7 +264,9 @@ public sealed partial class MainWindow : Window
         var sidebar = new Grid { Margin = new Thickness(14, 23, 14, 13) };
         sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var sidebarItems = new StackPanel(); sidebar.Children.Add(sidebarItems);
+        var sidebarItems = new StackPanel();
+        sidebar.Children.Add(new ScrollViewer { Content = sidebarItems, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         var sidebarBorder = new Border { Width = 204, Background = remoteSidebar, Child = sidebar, BorderBrush = remoteLine, BorderThickness = new Thickness(0, 0, 1, 0) };
         DockPanel.SetDock(sidebarBorder, Dock.Left); shell.Children.Add(sidebarBorder);
         var contentArea = new DockPanel(); shell.Children.Add(contentArea);
@@ -271,11 +288,11 @@ public sealed partial class MainWindow : Window
         }
         sidebarItems.Children.Add(new Border { Height = 1, Background = remoteLine, Margin = new Thickness(6, 6, 6, 12) });
         var remoteNav = NavigationButton(RemoteBetween(
-            RemoteActions(RemoteVector("server", showingRemote ? accent : ink), RemoteText(Rc("远程代理", "Remote proxy"), 13, bold: true)),
-            RemoteText(Servers.Count.ToString(), 11, muted)), showingRemote, () =>
+            RemoteActions(RemoteVector("server", showingRemote ? accent : ink), RemoteText(Rc("代理管理", "Proxy Manager"), 13, bold: true)),
+            RemoteText((Servers.Count + Manual.Count).ToString(), 11, muted)), showingRemote, () =>
         {
             if (busy || showingRemote) return;
-            SaveEditorDraft(); showingRemote = true; Build(); RestoreDraft();
+            showingRemote = true; Build();
         });
         sidebarItems.Children.Add(remoteNav);
         var sidebarFooter = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 24, 0, 0) };
@@ -318,7 +335,9 @@ public sealed partial class MainWindow : Window
         var launchCard = Card();
         var launchTitle = new StackPanel();
         launchTitle.Children.Add(RemoteText(T("Heading"), 18, bold: true));
-        AddSpaced(launchTitle, RemoteText(Rc("仅为兼容应用传入设置。", "Applies settings to compatible apps."), 11, remoteFaint), 3);
+        AddSpaced(launchTitle, RemoteText(Target.Native
+            ? Rc("实验性支持 · 首次安装网络服务需管理员授权。请保持启动器运行。", "Experimental · One-time admin approval. Keep the launcher running.")
+            : Rc("仅为兼容应用传入设置。", "Applies settings to compatible apps."), 11, remoteFaint), 3);
         var running = Running(settings.SelectedApplication);
         launchCard.Children.Add(RemoteBetween(launchTitle, RemoteChip(T(running ? "Running" : "NotRunning"), running ? NoticeTone.Good : NoticeTone.Neutral)));
         var route = new Border { Background = remoteTile, CornerRadius = new CornerRadius(10), MinHeight = 38, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 10, 0, 10) };
@@ -331,7 +350,7 @@ public sealed partial class MainWindow : Window
         var rule = new Border { Height = 1, Background = remoteLine, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
         Grid.SetColumn(rule, 1); routeLine.Children.Add(rule);
         var routeLabel = RemoteActions(RemoteVector("→", accent), RemoteText(Route(settings.SelectedApplication, Profile(settings.SelectedApplication)), 12, accent, bold: true, mono: true),
-            RemoteText(routeEndpoint?.Secure == true ? Rc("HTTPS 代理", "HTTPS proxy") : Rc("HTTP 代理", "HTTP proxy"), 11, remoteFaint));
+            RemoteText(routeEndpoint == null ? "" : routeEndpoint.Secure ? Rc("HTTPS 代理", "HTTPS proxy") : Rc("HTTP 代理", "HTTP proxy"), 11, remoteFaint));
         Grid.SetColumn(routeLabel, 2); routeLine.Children.Add(routeLabel);
         route.Child = routeLine; launchCard.Children.Add(route);
         startButton = RemoteButton(T("Launch"), async () => await Work(LaunchCurrent, "Launched"), DialogButtonKind.Primary, "▶");
@@ -339,37 +358,17 @@ public sealed partial class MainWindow : Window
         actions.Add(startButton); actions.Add(stopButton);
         launchCard.Children.Add(RemoteColumns(startButton, stopButton));
         var proxyCard = Card();
-        proxyCard.Children.Add(RemoteBetween(RemoteActions(RemoteVector("settings", accent), RemoteText(T("Settings"), 15, bold: true)), RemoteText(T("RestartHint"), 11, remoteFaint)));
+        var manage = RemoteButton(Rc("管理代理", "Manage proxies"), () => { if (!busy) { showingRemote = true; Build(); } }, DialogButtonKind.Link, "→");
+        actions.Add(manage);
+        proxyCard.Children.Add(RemoteBetween(RemoteActions(RemoteVector("settings", accent), RemoteText(T("Settings"), 15, bold: true)), manage));
         sourceChoice = ProxySourcePicker();
-        var sourceLabel = RemoteField(Rc("代理来源", "Proxy source"), sourceChoice);
-        sourceLabel.MinWidth = 140;
-        var inputs = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-        inputs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(.72, GridUnitType.Star) });
-        inputs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        inputs.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        sourceLabel.Margin = new Thickness(0, 0, 9, 0); inputs.Children.Add(sourceLabel);
-        host = RemoteInput(settings.Host, mono: true); port = RemoteInput(settings.Port, mono: true);
-        var manualFields = RemoteBetween(RemoteField(T("Host"), host), new Border
+        AddSpaced(proxyCard, RemoteColumns(sourceChoice, RemoteText(Rc("选择后自动保存", "Selection saves automatically"), 11, remoteFaint)), 10);
+        var picker = sourceChoice;
+        picker.SelectionChanged += (_, _) =>
         {
-            Width = 99, Padding = new Thickness(9, 0, 0, 0), Child = RemoteField(T("Port"), port)
-        });
-        var endpointPreview = RemoteInput("", mono: true, readOnly: true);
-        var managedField = RemoteField(Rc("HTTPS 代理入口", "HTTPS endpoint"), endpointPreview);
-        var proxyFields = new Grid(); proxyFields.Children.Add(manualFields); proxyFields.Children.Add(managedField);
-        Grid.SetColumn(proxyFields, 1); inputs.Children.Add(proxyFields);
-        var save = RemoteButton(T("Save"), async () => await Work(() => { SaveDraft(); return Task.CompletedTask; }, "Saved"));
-        actions.Add(save);
-        save.VerticalAlignment = VerticalAlignment.Bottom; save.Margin = new Thickness(9, 0, 0, 0); Grid.SetColumn(save, 2); inputs.Children.Add(save); proxyCard.Children.Add(inputs);
-        void ShowSource()
-        {
-            var id = (sourceChoice.SelectedItem as SourceOption)?.Id;
-            var server = Servers.FirstOrDefault(x => x.Id == id);
-            manualFields.Visibility = id == null ? Visibility.Visible : Visibility.Collapsed;
-            managedField.Visibility = id == null ? Visibility.Collapsed : Visibility.Visible;
-            endpointPreview.Text = server?.Endpoint.Url ?? Rc("请检查代理设置", "Check proxy settings");
-        }
-        sourceChoice.SelectionChanged += (_, _) => ShowSource();
-        ShowSource();
+            if (busy || rebuilding || picker != sourceChoice || picker.SelectedItem is not SourceOption item || item.Id == settings.RemoteProxyId) return;
+            SaveLibrary(() => settings.Assign(settings.SelectedApplication, item.Id));
+        };
         if (running && launchEndpoints.TryGetValue(settings.SelectedApplication, out var active) &&
             active != RouteEndpointForSettings())
             AddSpaced(proxyCard, RemoteNotice(Rc("设置已保存，当前进程仍使用启动时的代理。重启应用后生效。",
@@ -397,7 +396,9 @@ public sealed partial class MainWindow : Window
         if (showingRemote) { panel.Children.Clear(); BuildRemotePane(); }
         sourceChoice.IsEnabled = !busy;
         foreach (var button in actions) button.IsEnabled = !busy;
-        startButton.IsEnabled = !busy && !Running(settings.SelectedApplication); stopButton.IsEnabled = !busy && Running(settings.SelectedApplication);
+        choose.IsEnabled = detect.IsEnabled = !busy && !running;
+        check.IsEnabled = !busy && routeEndpoint != null;
+        startButton.IsEnabled = !busy && !Running(settings.SelectedApplication) && RouteEndpointForSettings() != null; stopButton.IsEnabled = !busy && Running(settings.SelectedApplication);
         rebuilding = false;
     }
     private Button NavigationButton(FrameworkElement content, bool selected, Action pressed)
@@ -457,57 +458,53 @@ public sealed partial class MainWindow : Window
         button.Click += (_, _) => action(); actions.Add(button); return button;
     }
     private void ClearResults() { transport = arguments = connections = report = backendStatus = ""; lastCheckedAt = null; translateReport = null; }
-    private Settings Draft() => settings with { Host = host.Text.Trim(), Port = port.Text.Trim() };
-    private void SaveDraft(string? applicationPath = null)
+    private void SavePath(string applicationPath)
     {
-        var sourceId = (sourceChoice.SelectedItem as SourceOption)?.Id;
-        var draft = (sourceId == null ? Draft() : settings) with { RemoteProxyId = sourceId };
-        var manual = new ProxyEndpoint(draft.Host, draft.Port);
-        _ = Endpoint(new AppProfile(draft.Host, draft.Port, draft.ApplicationPath, sourceId));
-        draft = draft with { Host = manual.Host, Port = manual.Port.ToString(), ApplicationPath = applicationPath ?? draft.ApplicationPath };
-        if (!smoke) draft.Save();
-        settings = draft;
-        drafts[settings.SelectedApplication] = (draft.Host, draft.Port);
-        sourceDrafts[settings.SelectedApplication] = sourceId;
-        // Diagnostics describe a previous process/configuration snapshot, never a new launch.
+        SaveRemoteSettings(settings with { ApplicationPath = applicationPath });
         ClearResults();
     }
     private void SavePreferences()
     {
-        SaveEditorDraft();
         try { _ = new ProxyEndpoint(settings.Host, settings.Port); if (!smoke) settings.Save(); notice = "Saved"; }
         catch (Exception ex) { notice = ex.Message; }
-        translateReport?.Invoke(); Build(); RestoreDraft(); SetupTray();
+        translateReport?.Invoke(); Build(); SetupTray();
     }
     private void RequireApp() { if (!WindowsPlatform.IsCompatible(settings.ApplicationPath, settings.SelectedApplication)) throw new InvalidOperationException("InvalidApplication"); }
     private async Task Detect()
     {
         var found = await WindowsPlatform.Discover(settings.SelectedApplication); if (found.Length == 0) throw new InvalidOperationException("InvalidApplication");
-        SaveDraft(found[0]);
+        SavePath(found[0]);
     }
     private async void Choose()
     {
         var picker = new Microsoft.Win32.OpenFileDialog { Filter = Target.Name + " (*.exe)|*.exe", CheckFileExists = true, Title = T("Choose") };
-        if (picker.ShowDialog(this) == true) await Work(() => { if (!WindowsPlatform.IsCompatible(picker.FileName, settings.SelectedApplication)) throw new InvalidOperationException("InvalidApplication"); SaveDraft(picker.FileName); return Task.CompletedTask; }, "Saved");
+        if (picker.ShowDialog(this) == true) await Work(() => { if (!WindowsPlatform.IsCompatible(picker.FileName, settings.SelectedApplication)) throw new InvalidOperationException("InvalidApplication"); SavePath(picker.FileName); return Task.CompletedTask; }, "Saved");
     }
     private async Task Work(Func<Task> action, string success)
     {
         if (busy) return;
-        SaveEditorDraft();
         busy = true; status.Text = T("Working"); foreach (var button in actions) button.IsEnabled = false;
-        options.IsEnabled = host.IsEnabled = port.IsEnabled = sourceChoice.IsEnabled = false;
+        options.IsEnabled = sourceChoice.IsEnabled = false;
         RefreshAuxiliaryWindows();
         try { await action(); notice = success; }
+        catch (RoutingError ex)
+        {
+            notice = ex.Message;
+            string code = ex.Code == 0 || notice == "RouteCancelled" ? "" : $" (Windows {ex.Code})";
+            if (!smoke) MessageBox.Show(this, T(notice) + code, "Local Route Launcher");
+        }
         catch (Exception ex) { notice = ex is Win32Exception ? "LaunchFailed" : ex.Message; if (!smoke) MessageBox.Show(this, T(notice), "Local Route Launcher"); }
-        finally { busy = false; Build(); RestoreDraft(); SetupTray(); await Poll(); RefreshAuxiliaryWindows(); }
+        finally { busy = false; Build(); SetupTray(); await Poll(); RefreshAuxiliaryWindows(); }
     }
     private async void Check() => await Work(async () =>
     {
-        SaveDraft(); RequireApp(); var endpoint = Endpoint(Profile(settings.SelectedApplication));
+        ClearResults(); RequireApp();
+        var endpoint = RouteEndpoint(settings.SelectedApplication, Profile(settings.SelectedApplication)) ?? throw new ArgumentException("InvalidSettings");
         var probeTask = ProxyProbe.Check(endpoint, CancellationToken.None, settings.SelectedApplication);
         var resolveTask = endpoint.ResolveAsync();
         var rows = await WindowsPlatform.Processes(); var roots = WindowsPlatform.Roots(settings.ApplicationPath, rows);
-        bool configured = roots.Count > 0 && roots.All(r => endpoint.MatchesArguments(WindowsPlatform.SplitArguments(r.CommandLine)));
+        var tunnels = nativeRoutes.Tunnels(Target.Id);
+        bool configured = roots.Count > 0 && (Target.Native ? tunnels.HasValue : roots.All(r => endpoint.MatchesArguments(WindowsPlatform.SplitArguments(r.CommandLine))));
         List<WindowsPlatform.Connection>? active = null;
         var family = ProcessFamily.Collect(roots.Select(r => r.Pid), rows);
         var backends = rows.Where(r => family.Contains(r.Pid) && r.Path.Contains("language_server", StringComparison.OrdinalIgnoreCase)).Select(r => r.Pid).ToHashSet();
@@ -522,6 +519,7 @@ public sealed partial class MainWindow : Window
             arguments = T(configured ? "Configured" : "Unconfirmed");
             transport = probe.Success ? probe.Detail : T(probe.Detail);
             connections = active == null ? T("Unconfirmed") : string.Format(T("Observed"), active.Count(c => endpoint.Matches(c.Remote, c.Port, resolved)), active.Count);
+            if (tunnels is long count) connections = Rc("已建立隧道 ", "Tunnels opened ") + count;
             var connectionDetail = active == null ? T("ConnectionsUnavailable") : string.Join("\n", active.Select(c => $"PID {c.Pid}: {c.Remote}:{c.Port}"));
             connectionDetail += "\n\n" + T("Backend") + ":\n" + (backends.Count == 0 || active == null ? T("Unconfirmed") : string.Join("\n", backends.Order().Select(pid => $"PID {pid}: {active.Count(c => c.Pid == pid && endpoint.Matches(c.Remote, c.Port, resolved))}"))) + "\n" + T("BackendLimit");
             report = $"Local Route Launcher {Program.Version} · {Target.Name}\n{checkedAt:g}\n{endpoint.Url}\n\n{T("Transport")}: {transport}\n{T("Arguments")}: {arguments}\n{T("Connections")}: {connections}\n{connectionDetail}\n\n{T("Snapshot")}\n{T("CheckDone")}";
@@ -547,6 +545,22 @@ public sealed partial class MainWindow : Window
         button.Click += (_, _) => OpenRepository();
         return button;
     }
+    private async Task RemoveRoutingService()
+    {
+        if (busy || nativeRoutes.Active) return;
+        Reveal();
+        if (MessageBox.Show(this, Rc("卸载 Gemini 和 Muse 共用的网络服务？下次启动这两款应用时需要重新授权。",
+            "Remove the routing service shared by Gemini and Muse? Launching either app again will require approval."),
+            "Local Route Launcher", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await Work(async () =>
+        {
+            bool reboot = await RoutingService.Remove();
+            MessageBox.Show(this, reboot
+                ? Rc("服务已卸载。重启 Windows 后将清理剩余文件。", "Service removed. Restart Windows to finish cleanup.")
+                : Rc("网络服务已卸载。", "Routing service removed."), "Local Route Launcher");
+        }, "Ready");
+    }
+
     private void SetupTray()
     {
         tray?.Dispose();
@@ -558,7 +572,7 @@ public sealed partial class MainWindow : Window
         {
             var item = new Forms.ToolStripMenuItem(target.Name + " · " + T(Running(target.Id) ? "Running" : "NotRunning")) { Enabled = !busy };
             item.DropDownItems.Add(Route(target.Id, Profile(target.Id))).Enabled = false;
-            item.DropDownItems.Add(Strings.Get("Launch", settings.ResolvedLanguage).Replace("ChatGPT", target.Name), null, async (_, _) => { if (busy) return; SelectApp(target.Id); await Work(LaunchCurrent, "Launched"); });
+            item.DropDownItems.Add(Strings.Get("Launch", settings.ResolvedLanguage).Replace("ChatGPT", target.Name), null, async (_, _) => { if (busy) return; SelectApp(target.Id); await Work(LaunchCurrent, "Launched"); }).Enabled = !Running(target.Id) && RouteEndpoint(target.Id, Profile(target.Id)) != null;
             item.DropDownItems.Add(Strings.Get("Stop", settings.ResolvedLanguage).Replace("ChatGPT", target.Name), null, async (_, _) => { if (busy) return; SelectApp(target.Id); await Work(async () => { RequireApp(); await WindowsPlatform.Stop(settings.ApplicationPath); }, "Stopped"); });
             menu.Items.Add(item);
         }
@@ -587,12 +601,24 @@ public sealed partial class MainWindow : Window
         var checkTargetUpdates = new Forms.ToolStripMenuItem(CheckTargetUpdateLabel);
         checkTargetUpdates.Click += async (_, _) => await CheckTargetUpdates();
         menu.Items.Add(checkTargetUpdates);
+        if (!smoke && RoutingService.Installed)
+            menu.Items.Add(Rc("卸载网络服务…", "Remove routing service…"), null,
+                async (_, _) => await RemoveRoutingService()).Enabled = !busy && !nativeRoutes.Active;
         menu.Items.Add(T("Quit"), null, (_, _) => { if (!busy) Quit(); });
         tray.ContextMenuStrip = menu; tray.DoubleClick += (_, _) => Reveal();
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowTrayPanel(); };
     }
     private void OnClosing(object? sender, CancelEventArgs e) { if (quitting) return; e.Cancel = true; ShowInTaskbar = false; Hide(); }
     public void Reveal() { ShowInTaskbar = true; Show(); WindowState = WindowState.Normal; Activate(); }
-    public void Quit() { quitting = true; tray?.Dispose(); Close(); Application.Current.Shutdown(); }
+    public void Quit()
+    {
+        if (busy) return;
+        if (nativeRoutes.Active)
+        {
+            MessageBox.Show(this, Rc("请先停止通过启动器代理的 Gemini 和 Muse，避免退出后应用直连。", "Stop routed Gemini and Muse sessions before quitting to prevent direct connections."));
+            return;
+        }
+        quitting = true; tray?.Dispose(); Close(); Application.Current.Shutdown();
+    }
     private sealed class UniformGridCompat : System.Windows.Controls.Primitives.UniformGrid { public UniformGridCompat(int columns = 2) { Columns = columns; Rows = 1; } }
 }

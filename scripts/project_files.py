@@ -13,7 +13,7 @@ DOCUMENTATION_IMAGES.update(f'docs/images/{name}{locale}.png'
                             for name in ('macos-dark', 'macos-light', 'gost-servers', 'gost-manage')
                             for locale in ('', '.en'))
 SOURCE_DIRS = {'.github', 'Sources', 'Tests', 'Resources', 'scripts', 'docs', 'site', 'Windows'}
-EXTENSIONS = {'.swift', '.py', '.sh', '.md', '.txt', '.plist', '.html', '.yml', '.yaml', '.css', '.js', '.cs', '.csproj', '.manifest', '.ps1', '.iss'}
+EXTENSIONS = {'.swift', '.py', '.sh', '.md', '.txt', '.plist', '.html', '.yml', '.yaml', '.css', '.js', '.cs', '.csproj', '.c', '.h', '.manifest', '.ps1', '.iss'}
 
 
 def version():

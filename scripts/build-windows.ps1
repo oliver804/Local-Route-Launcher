@@ -42,10 +42,17 @@ try {
     foreach ($bytes in $images) { $writer.Write($bytes) }
 } finally { $writer.Dispose(); $stream.Dispose() }
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
+$parserTest = Join-Path $build 'routing-parser-test.exe'
+gcc -std=c11 -Wall -Wextra -Werror Windows/Tests/route_request.c -o $parserTest
+if ($LASTEXITCODE -ne 0) { throw 'Routing parser test build failed' }
+& $parserTest
+if ($LASTEXITCODE -ne 0) { throw 'Routing parser tests failed' }
 dotnet run --project Windows/Tests -c Release
 if ($LASTEXITCODE -ne 0) { throw 'Core tests failed' }
 dotnet publish Windows/App -c Release -r win-x64 --self-contained true -o $publish -p:PublishSingleFile=false -p:DebugType=None
 if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+python scripts/build-windows-bridge.py $publish
+if ($LASTEXITCODE -ne 0) { throw 'Windows routing engine build failed' }
 Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $publish
 # Include the license and notices distributed with the exact SDK used for this build.
 $sdkRoot = Split-Path (Get-Command dotnet).Source -Parent

@@ -108,7 +108,7 @@ public sealed partial class MainWindow
     {
         if (smoke || quitting || (launched is null && checkingAllTargets)) return;
         TargetApp[] requested = launched is null ? TargetApp.All : [launched];
-        var targets = requested.Where(target => checkingTargets.Add(target.Id)).ToArray();
+        var targets = requested.Where(target => !target.Native && checkingTargets.Add(target.Id)).ToArray();
         if (targets.Length == 0) return;
         if (launched is null) checkingAllTargets = true;
         try
@@ -168,9 +168,7 @@ public sealed partial class MainWindow
         // An in-flight launch or save rebuilds the main window on completion.
         if (!busy && !rebuilding)
         {
-            SaveEditorDraft();
             Build();
-            RestoreDraft();
         }
         RefreshAuxiliaryWindows();
     }

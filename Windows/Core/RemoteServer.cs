@@ -8,6 +8,7 @@ namespace LocalRouteLauncher;
 public sealed record RemoteServer(Guid Id, string Name, string Host, int SshPort, string User, string Fingerprint,
     string ProxyHost, int ProxyPort, string Allow, int? SocksPort, bool IpCertificate, string Version)
 {
+    public const string DefaultProxyPort = "7890";
     public ProxyEndpoint Endpoint => new(ProxyHost, ProxyPort.ToString(CultureInfo.InvariantCulture), secure: true);
 
     public static (string Host, int Port, string User) Address(string host, string port, string user)
@@ -39,6 +40,18 @@ public sealed record RemoteServer(Guid Id, string Name, string Host, int SshPort
             AllowedSource(allow), socks, ipCertificate, version);
         server.Validate();
         return server;
+    }
+
+    public static RemoteServer Import(string name, (string Host, int Port, string User) ssh, string fingerprint, string[] events)
+    {
+        var records = events.Where(e => e.StartsWith("import:", StringComparison.Ordinal)).ToArray();
+        var versions = events.Where(e => e.StartsWith("version:", StringComparison.Ordinal)).ToArray();
+        if (!events.Contains("managed") || events.Contains("pending") || records.Length != 1 || versions.Length != 1 ||
+            !Regex.IsMatch(versions[0], @"\Aversion:[0-9]+\.[0-9]+\.[0-9]+\z")) throw new ArgumentException("invalid-configuration");
+        var fields = records[0][7..].Split('|');
+        if (fields.Length != 5 || fields[4] is not ("ip" or "domain")) throw new ArgumentException("invalid-configuration");
+        return Create(Guid.NewGuid(), name, ssh.Host, ssh.Port.ToString(CultureInfo.InvariantCulture), ssh.User, fingerprint,
+            fields[0], fields[1], fields[2], fields[3] == "0" ? null : fields[3], fields[4] == "ip", versions[0][8..]);
     }
 
     public void Validate()

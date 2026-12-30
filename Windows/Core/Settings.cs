@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace LocalRouteLauncher;
 
-public sealed record Settings
+public sealed partial record Settings
 {
     public string Host { get; init; } = "127.0.0.1";
     public string Port { get; init; } = "7890";
@@ -49,6 +49,16 @@ public sealed record Settings
             {
                 if (server == null || !ids.Add(server.Id)) throw new InvalidDataException("InvalidSettings");
                 server.Validate();
+            }
+        }
+        if (result.ManualProxies != null)
+        {
+            var ids = result.RemoteServers?.Select(s => s.Id).ToHashSet() ?? [];
+            foreach (var item in result.ManualProxies)
+            {
+                if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || item.Host == null ||
+                    string.IsNullOrWhiteSpace(item.Name) || item.Name.Length > 80) throw new InvalidDataException("InvalidSettings");
+                _ = item.Endpoint;
             }
         }
         return result;

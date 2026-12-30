@@ -176,6 +176,14 @@ def lifecycle():
         f = Fixture(tmp)
         f.run("preflight", match="LRL:system:Ubuntu")
         f.run("preflight", match="LRL:machine:amd64:2:1650000:\n")
+        fresh = [*IP_ARGS]
+        fresh[1] = "7890"
+        f.run("deploy", args=fresh, match="LRL:verify")
+        f.run("commit", match="LRL:committed")
+        f.run("preflight", match="LRL:import:" + "|".join(fresh))
+        f.run("uninstall", match="LRL:removed")
+        f.assert_absent()
+        # Legacy deployments retain their actual, non-default port.
         f.run("deploy", args=IP_ARGS, match="LRL:verify")
         config = f.state / "current/proxy.yml"
         rules = f.state / "current/rules.nft"
@@ -183,10 +191,17 @@ def lifecycle():
         assert "whitelist: true" in config.read_text()
         assert "ct state new" in rules.read_text() and "saddr 192.168.50.24/32" in rules.read_text()
         f.run("status", match="LRL:pending")
+        f.run("preflight", expected=1, match="LRL:error:busy")
         f.run("commit", match="LRL:committed")
         f.run("commit", match="LRL:running")
         f.run("status", changes={"FIXTURE_STATUS_UNAVAILABLE": "1"}, match="LRL:service-unknown")
         assert not (f.state / "pending").exists()
+        before = (config.read_bytes(), rules.read_bytes())
+        f.run("preflight", match="LRL:import:" + "|".join(IP_ARGS))
+        assert before == (config.read_bytes(), rules.read_bytes())
+        config.write_text(config.read_text().replace("matchers:", "unknown:"))
+        f.run("preflight", expected=1, match="LRL:error:configuration")
+        config.write_bytes(before[0])
         changed = [*IP_ARGS]
         changed[2] = "192.168.50.16/32"
         f.run("access", token=NEXT, args=changed, match="LRL:running")
@@ -263,10 +278,18 @@ def failure_cases():
         existing.unlink()
         f.run("deploy", args=IP_ARGS, changes={"FIXTURE_BUSY_PORT": "1"}, expected=1, match="LRL:error:port")
         assert not (f.state / "pending").exists()
+        assert "LRL:managed" not in f.run("preflight")
         f.run("deploy", args=DOMAIN_ARGS, match="LRL:verify")
         assert "type: socks5" not in (f.state / "current/proxy.yml").read_text()
         f.run("rollback", match="LRL:rolled-back")
         f.assert_absent()
+        f.run("deploy", args=DOMAIN_ARGS, match="LRL:verify")
+        f.run("commit", match="LRL:committed")
+        f.run("stop", match="LRL:stopped")
+        f.run("preflight", match="LRL:import:" + "|".join(DOMAIN_ARGS))
+        f.run("status", match="LRL:stopped")
+        (f.state / "owner").write_text("foreign\n")
+        f.run("preflight", expected=1, match="LRL:error:ownership")
 
 
 if __name__ == "__main__":

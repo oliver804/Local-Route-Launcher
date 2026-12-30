@@ -13,6 +13,7 @@ enum RemoteProxyTests {
             catch { count += 1 }
         }
 
+        check(RemoteProxySettings.defaultPort == "7890", "New GOST deployments use 7890")
         let legacy = try JSONDecoder().decode(ProxyEndpoint.self, from: Data(#"{"host":"localhost","port":7890}"#.utf8))
         check(legacy.url == "http://localhost:7890", "Read a legacy endpoint without a scheme")
         let endpoint = try ProxyEndpoint(host: "Proxy.Example.COM", port: "443", scheme: .https)
@@ -142,6 +143,12 @@ enum RemoteProxyTests {
         check(RemoteProxySettings.suggestedIP(for: "vps.example.com", serverAddress: "2606:4700::1111") == "2606:4700::1111",
               "Use a public address reported by the verified SSH server")
         check(RemoteProxySettings.suggestedIP(for: "127.0.0.1", serverAddress: "127.0.0.1") == nil, "Non-public SSH address needs a manually supplied certificate identity")
+        let existing = RemoteProxyReply(events: ["managed", "version:3.3.3", "import:proxy.example.com|443|192.168.50.24/32|0|domain"])
+        let imported = try existing.existingSettings(sshPort: 22)
+        check(imported.endpoint.host == "proxy.example.com" && imported.socksPort == nil && !imported.useIPCertificate, "Import committed deployment")
+        rejects { _ = try existing.existingSettings(sshPort: 443) }
+        rejects { _ = try RemoteProxyReply(events: existing.events + ["pending"]).existingSettings(sshPort: 22) }
+        rejects { _ = try RemoteProxyReply(events: existing.events + ["import:bad"]).existingSettings(sshPort: 22) }
         let inventory = RemoteProxyReply(events: ["machine:amd64:2:1650000:2097152", "version:3.3.2", "running"])
         check(inventory.machine?.system == "Ubuntu 24.04 LTS" && inventory.machine?.specs(language: .english) == "2 vCPU · 2 GiB RAM",
               "Prefer configured firmware memory over the smaller kernel total")

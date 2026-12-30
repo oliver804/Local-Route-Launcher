@@ -543,10 +543,11 @@ struct RemoteWizardDraft {
     var domain = ""
     var publicIP = ""
     var detectedIP = ""
-    var port = "8443"
+    var port = RemoteProxySettings.defaultPort
     var allow = ""
     var socks = false
     var socksPort = "1080"
+    var importing = false
     var candidate: RemoteProxyProfile?
     var phase: Phase = .plan
     var stage: RemoteDeploymentStage = .preflight
@@ -566,16 +567,28 @@ struct RemoteProxyWizard: View {
     private func copy(_ zh: String, _ en: String) -> String { RemoteCopy.text(language, zh, en) }
 
     var body: some View {
-        let labels = [copy("连接服务器", "Connect server"), copy("代理配置", "Configure proxy"),
-                      copy("部署验证", "Deploy and verify"), copy("分配应用", "Assign apps")]
+        let labels = state.importing
+            ? [copy("连接服务器", "Connect server"), copy("确认导入", "Review import"), copy("分配应用", "Assign apps")]
+            : [copy("连接服务器", "Connect server"), copy("代理配置", "Configure proxy"),
+               copy("部署验证", "Deploy and verify"), copy("分配应用", "Assign apps")]
+        let progressStep = state.importing && state.step == 4 ? 3 : state.step
         let subtitle = state.step == 4 ? state.candidate.map { $0.name + " · " + $0.settings.endpoint.url }
             : state.step == 3 && state.phase == .plan ? copy("核对部署目标和代理入口。", "Review the deployment target and proxy endpoint.") : nil
-        RemoteDialogFrame(title: copy("部署 GOST 服务器", "Deploy a GOST server"),
-                          subtitle: subtitle ?? copy("SSH 完成安装后，应用直接连接 VPS 的 HTTPS 代理入口。", "After SSH finishes setup, apps connect directly to the VPS HTTPS proxy."),
-                          steps: labels.enumerated().map { ($0.element, state.step == $0.offset + 1, state.step > $0.offset + 1) }) {
+        RemoteDialogFrame(title: state.importing ? copy("导入已有 GOST", "Import existing GOST") : copy("部署 GOST 服务器", "Deploy a GOST server"),
+                          subtitle: subtitle ?? (state.importing ? copy("仅保存到本机，不更改服务器。", "Save locally without changing the server.") :
+                            copy("SSH 完成安装后，应用直接连接 VPS 的 HTTPS 代理入口。", "After SSH finishes setup, apps connect directly to the VPS HTTPS proxy.")),
+                          steps: labels.enumerated().map { ($0.element, progressStep == $0.offset + 1, progressStep > $0.offset + 1) }) {
             Group {
                 switch state.step {
                 case 1: connection
+                case 2 where state.importing:
+                    if let profile = state.candidate {
+                        RemoteNotice(text: copy("检测到已有部署。请核对入口和允许来源。若本机公网 IP 不在允许范围内，导入后请在「管理」中更新访问规则。",
+                                                "Existing deployment found. Review the endpoint and allowed source. If needed, update access rules in Manage after import."))
+                        RemoteTile(label: profile.name + " · GOST " + profile.version, value: profile.settings.endpoint.url, endpoint: true, mono: true)
+                        RemoteTile(label: copy("允许来源", "Allowed source"), value: profile.settings.allow, mono: true)
+                        if let socks = profile.settings.socksPort { RemoteTile(label: "SOCKS5", value: String(socks)) }
+                    }
                 case 2: settings
                 case 3: review
                 default: assignment
@@ -602,7 +615,7 @@ struct RemoteProxyWizard: View {
             RemoteButton(state.phase == .failed && state.step == 3 ? copy("返回配置", "Back to configuration") : copy("返回", "Back")) {
                 state.error = nil
                 if state.step > 1 { state.step -= 1 }
-                if state.step == 1 { state.key = nil; state.trusted = false }
+                if state.step == 1 { state.key = nil; state.trusted = false; state.importing = false; state.candidate = nil }
                 state.phase = .plan
             }.disabled(state.busy)
         }
@@ -614,6 +627,8 @@ struct RemoteProxyWizard: View {
             RemoteButton(copy("检查服务器", "Check server"), icon: "arrowRight", kind: .primary, action: scan).disabled(state.busy)
         case 1:
             RemoteButton(copy("信任并测试登录", "Trust and test login"), kind: .primary, action: preflight).disabled(!state.trusted || state.busy)
+        case 2 where state.importing:
+            RemoteButton(copy("导入到代理管理", "Import to Proxy Manager"), kind: .primary, action: importExisting).disabled(state.busy)
         case 2:
             RemoteButton(copy("查看部署计划", "Review deployment plan"), icon: "arrowRight", kind: .primary, action: plan).disabled(state.busy)
         case 3:
@@ -758,11 +773,15 @@ struct RemoteProxyWizard: View {
     }
 
     @ViewBuilder private var assignment: some View {
-        RemoteNotice(text: copy("HTTPS 代理入口已就绪。", "The HTTPS endpoint is ready."), tone: .good,
-                     heading: copy("部署验证通过", "Deployment verified"))
+        if state.importing {
+            RemoteNotice(text: copy("已导入到本机。请先检测代理是否可用。", "Imported locally. Check connectivity before use."))
+        } else {
+            RemoteNotice(text: copy("HTTPS 代理入口已就绪。", "The HTTPS endpoint is ready."), tone: .good,
+                         heading: copy("部署验证通过", "Deployment verified"))
+        }
         if state.passwordSaveFailed {
-            RemoteNotice(text: copy("部署已完成。无法将 SSH 密码保存到钥匙串，下次管理时请重新输入。",
-                                    "Deployment succeeded. Keychain could not save the SSH password. Enter it again when managing this server."), tone: .warn)
+            RemoteNotice(text: copy("无法将 SSH 密码保存到钥匙串，下次管理时请重新输入。",
+                                    "Keychain could not save the SSH password. Enter it again when managing this server."), tone: .warn)
         }
         RemoteAssignmentRows(store: store, chosen: $state.chosen)
         Text(copy("选择结果将写入各应用的代理设置。", "Your choices will be saved to each app's proxy settings."))
@@ -788,11 +807,43 @@ struct RemoteProxyWizard: View {
             let reply = try RemoteProxyClient.perform(.preflight, ssh: address, key: key, credentials: credentials)
             return (reply, RemoteProxySettings.suggestedIP(for: address.host, serverAddress: reply.serverAddress))
         } complete: { result, ip in
-            if result.events.contains("managed") { show(RemoteProxyError.alreadyConfigured); return }
+            if result.events.contains("managed") {
+                do {
+                    let settings = try result.existingSettings(sshPort: address.port)
+                    let name = state.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    #if PROXY_LIBRARY
+                    if store.proxies.contains(where: { $0.endpoint == settings.endpoint || $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                        state.error = copy("本机已有同名或相同入口的代理。请返回修改名称或检查代理管理。", "A local proxy has the same name or endpoint. Go back to rename it or check Proxy Manager.")
+                        return
+                    }
+                    #endif
+                    state.candidate = RemoteProxyProfile(id: UUID(), name: name, ssh: address, key: key, settings: settings,
+                                                         version: result.version ?? "", machine: result.machine)
+                    state.importing = true
+                    state.step = 2
+                } catch { show(error) }
+                return
+            }
             if let source = result.source, state.allow.isEmpty { state.allow = source }
             if state.publicIP.isEmpty || state.publicIP == state.detectedIP { state.publicIP = ip ?? "" }
             state.detectedIP = ip ?? ""
             state.step = 2
+        }
+    }
+
+    private func importExisting() {
+        guard state.importing, var profile = state.candidate else { return }
+        let credentials = state.credentials
+        let remember = credentials.method == .password && state.rememberPassword
+        let id = profile.id
+        work { remember && RemotePasswordStore.save(credentials.password, for: id) } complete: { saved in
+            if credentials.method == .password { profile.passwordRemembered = saved }
+            if credentials.method != .password || saved { profile.sshLogin = RemoteSSHLogin(credentials) }
+            state.passwordSaveFailed = remember && !saved
+            store.putRemote(profile)
+            state.candidate = profile
+            state.credentials = .init()
+            state.step = 4
         }
     }
 

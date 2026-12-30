@@ -165,7 +165,7 @@ public sealed partial class MainWindow
                 }, wasRunning ? "Stopped" : "Launched");
                 RefreshAuxiliaryWindows();
             }, running ? DialogButtonKind.Secondary : DialogButtonKind.Primary);
-            action.IsEnabled = !busy;
+            action.IsEnabled = !busy && (running || RouteEndpoint(target.Id, Profile(target.Id)) != null);
             var runningText = RemoteText(T(running ? "Running" : "NotRunning"), 11, remoteFaint);
             var row = new Border
             {
