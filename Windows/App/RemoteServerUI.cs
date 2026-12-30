@@ -261,7 +261,9 @@ public sealed partial class MainWindow
     private ComboBox RemoteSelect(IEnumerable<object> choices, int index = 0) => new()
     {
         ItemsSource = choices, SelectedIndex = index, MinHeight = 34, Padding = new Thickness(9, 6, 9, 6),
-        Foreground = ink, Background = field, BorderBrush = remoteLine,
+        // The native WPF ComboBox paints its own hover and dropdown surfaces.
+        // Keep text and background on the same system palette in both themes.
+        Foreground = SystemColors.WindowTextBrush, Background = SystemColors.WindowBrush,
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
 
