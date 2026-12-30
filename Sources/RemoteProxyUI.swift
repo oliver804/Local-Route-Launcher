@@ -5,6 +5,9 @@ import SwiftUI
 typealias RemoteViewState<Value> = SwiftUI.State<Value>
 
 enum RemoteDialogRoute: Hashable {
+    #if PROXY_LIBRARY
+    case editProxy(UUID?), assignProxy(UUID), deleteProxy(UUID)
+    #endif
     case wizard, assignment(UUID), health(UUID), manage(UUID), operation(UUID, RemoteMaintenanceAction), result(UUID), report(ApplicationKind)
 }
 
@@ -72,7 +75,7 @@ struct RemoteGlyph: View {
 private struct GlyphPath: Shape {
     let name: String
     var supported: Bool {
-        ["server.rack", "plus", "arrow.right", "checkmark", "play.fill", "stop.fill", "macwindow",
+        ["server.rack", "plus", "arrowRight", "checkmark", "play.fill", "stop.fill", "macwindow",
          "sparkles", "chevron.left.forwardslash.chevron.right", "bubble.left.and.bubble.right",
          "slider.horizontal.3", "waveform.path.ecg"].contains(name)
     }
@@ -94,7 +97,7 @@ private struct GlyphPath: Shape {
             line([(7, 7), (7.1, 7)]); line([(11, 7), (17, 7)])
             line([(7, 17), (7.1, 17)]); line([(11, 17), (17, 17)])
         case "plus": line([(12, 5), (12, 19)]); line([(5, 12), (19, 12)])
-        case "arrow.right": line([(4, 12), (19, 12)]); line([(13, 6), (19, 12), (13, 18)])
+        case "arrowRight": line([(4, 12), (19, 12)]); line([(13, 6), (19, 12), (13, 18)])
         case "checkmark": line([(5, 12), (9, 16), (19, 6)])
         case "play.fill": line([(8, 5), (8, 19), (20, 12)], close: true)
         case "stop.fill": box(6, 6, 12, 12, radius: 1)
@@ -608,22 +611,26 @@ struct RemoteProxyWizard: View {
     @ViewBuilder private var nextButton: some View {
         switch state.step {
         case 1 where state.key == nil:
-            RemoteButton(copy("检查服务器", "Check server"), icon: "arrow.right", kind: .primary, action: scan).disabled(state.busy)
+            RemoteButton(copy("检查服务器", "Check server"), icon: "arrowRight", kind: .primary, action: scan).disabled(state.busy)
         case 1:
             RemoteButton(copy("信任并测试登录", "Trust and test login"), kind: .primary, action: preflight).disabled(!state.trusted || state.busy)
         case 2:
-            RemoteButton(copy("查看部署计划", "Review deployment plan"), icon: "arrow.right", kind: .primary, action: plan).disabled(state.busy)
+            RemoteButton(copy("查看部署计划", "Review deployment plan"), icon: "arrowRight", kind: .primary, action: plan).disabled(state.busy)
         case 3:
             switch state.phase {
             case .plan: RemoteButton(copy("开始部署", "Deploy"), kind: .primary, action: deploy)
             case .working: RemoteButton(copy("正在部署…", "Deploying…"), kind: .primary) {}.disabled(true)
             case .failed: RemoteButton(copy("重试部署", "Retry deployment"), icon: "arrow.clockwise", kind: .primary, action: deploy)
-            case .verified: RemoteButton(copy("选择应用", "Choose apps"), icon: "arrow.right", kind: .primary) { state.step = 4 }
+            case .verified: RemoteButton(copy("选择应用", "Choose apps"), icon: "arrowRight", kind: .primary) { state.step = 4 }
             }
         default:
             RemoteButton(copy("保存分配", "Save assignments"), icon: "checkmark", kind: .primary) {
                 guard let profile = state.candidate else { return }
+                #if PROXY_LIBRARY
+                store.assign(profile.id, to: state.chosen, replacing: false)
+                #else
                 for kind in state.chosen { store.models[kind]?.setRemote(profile) }
+                #endif
                 close()
             }.disabled(store.busy)
         }
@@ -796,6 +803,13 @@ struct RemoteProxyWizard: View {
             if state.ipCertificate && RemoteProxySettings.publicIP(publicIP) == nil { throw RemoteProxyError.invalidConfiguration }
             let settings = try RemoteProxySettings(host: state.ipCertificate ? publicIP : state.domain, port: state.port, allow: state.allow,
                                                    socksPort: state.socks ? state.socksPort : nil, useIPCertificate: state.ipCertificate, sshPort: address.port)
+            #if PROXY_LIBRARY
+            let name = state.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if store.proxies.contains(where: { $0.endpoint == settings.endpoint || $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                state.error = copy("代理名称或入口已存在，请检查已保存的代理。", "A proxy with this name or endpoint already exists.")
+                return
+            }
+            #endif
             state.candidate = RemoteProxyProfile(id: UUID(), name: state.name.trimmingCharacters(in: .whitespacesAndNewlines),
                                                  ssh: address, key: key, settings: settings, version: "")
             state.error = nil; state.phase = .plan; state.step = 3
@@ -888,12 +902,22 @@ struct RemoteDialogHost: View {
 
     var body: some View {
         switch route {
+        #if PROXY_LIBRARY
+        case .editProxy(let id): ProxyEditor(store: store, editing: store.item(id)) { navigate(nil) }
+        case .assignProxy(let id): ProxyAssignment(store: store, id: id) { navigate(nil) }
+        case .deleteProxy(let id): ProxyRemoval(store: store, id: id) { navigate(nil) }
+        #endif
         case .wizard:
             RemoteProxyWizard(store: store) { navigate(nil) }
         case let .assignment(id), let .health(id), let .manage(id), let .operation(id, _), let .result(id):
             if let server = store.remoteProfiles.first(where: { $0.id == id }) {
                 switch route {
-                case .assignment: RemoteAssignment(store: store, profile: server) { navigate(nil) }
+                case .assignment:
+                    #if PROXY_LIBRARY
+                    ProxyAssignment(store: store, id: id) { navigate(nil) }
+                    #else
+                    RemoteAssignment(store: store, profile: server) { navigate(nil) }
+                    #endif
                 case .health: RemoteHealthView(store: store, profile: server, navigate: navigate, liveChecks: liveChecks)
                 case .manage: RemoteManageView(store: store, profile: server, navigate: navigate, liveChecks: liveChecks)
                 case .operation(_, .uninstall): RemoteUninstallView(store: store, profile: server, navigate: navigate)
@@ -980,6 +1004,9 @@ private struct RemoteHealthView: View {
             let result = await Task.detached { RemoteProxyHealth.check(endpoint) }.value
             if store.remoteProfiles.contains(where: { $0 == profile }) {
                 let previous = store.remoteChecks[profile.id]
+                #if PROXY_LIBRARY
+                store.proxyResults[profile.id] = nil
+                #endif
                 store.remoteChecks[profile.id] = .init(at: Date(), health: result, stopped: !result.port && previous?.stopped == true,
                                                        uncertain: !result.forwarding && previous?.uncertain == true)
             }

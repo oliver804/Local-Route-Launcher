@@ -75,3 +75,8 @@ The following copyright notices apply to the MIT permission and warranty terms r
 
 Remote deployment downloads checksum-verified GOST from the upstream project to the selected server.
 GOST retains its upstream MIT license. https://github.com/go-gost/gost
+
+## ProxyBridge 4.3.0 (macOS)
+
+The macOS app includes the unmodified [ProxyBridge helper and network extension](https://github.com/InterceptSuite/ProxyBridge/releases/tag/v4.3.0_Macos).
+Copyright (c) 2025 Anof-cyber/InterceptSuite. MIT license, included in ProxyBridge-LICENSE.txt.

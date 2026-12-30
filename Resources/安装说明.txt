@@ -5,17 +5,18 @@ Local Route Launcher
 
 安装与使用
 1. 将 Local Route Launcher 拖入 Applications。
-2. 保持你有权使用的本地 HTTP 代理运行，确认端口可用。
-3. 默认地址 127.0.0.1，端口 7890；按实际配置保存。
-4. 选择 ChatGPT、Antigravity App 或 Antigravity IDE，完全退出所选应用后再通过启动器启动。
+2. 在「代理管理」添加代理，或部署 GOST。
+3. 为应用选择默认代理或固定代理。
+4. 退出目标应用，再从启动器启动。
 5. 查看代理情况，可打开本地详细报告。
 
 关闭主窗口后隐藏 Dock 图标，保留菜单栏入口；重新打开时恢复。
-菜单栏“退出”按钮用于完全退出启动器，不会停止目标应用。
+Gemini 和 Muse 需要 macOS 14 或更高版本。先退出两款应用，按提示允许内置 ProxyBridge 扩展。
+使用期间两款应用都从启动器打开，直接打开的应用可能无法联网。停止两款应用后再退出启动器。
 更新时先退出旧启动器，原设置会保留。
 从 v1.0.0 升级时，安装 Local Route Launcher.app，确认正常后移除旧启动器应用，避免同时运行两份。
 
-适用于 Apple Silicon 或 Intel Mac（macOS 13+）及可识别的兼容 Electron 目标应用。
+适用于 Apple Silicon 或 Intel Mac（macOS 13+）及兼容的 Electron 版 ChatGPT、Antigravity App 和 Antigravity IDE。
 Apple M 系列芯片选择 arm64 DMG，Intel 处理器选择 x86_64 DMG。
 Intel Mac 也需要目标应用提供 Intel 或通用版本；启动器不能运行仅支持 Apple Silicon 的应用。
 不支持旧版原生 ChatGPT。主窗口和菜单栏可选择简体中文、繁體中文、English、Русский、فارسی、Беларуская、Español、العربية或Português，选择会保存。

@@ -6,7 +6,7 @@ Local Route Launcher is an independent, MIT-licensed utility that passes HTTP or
 
 Use it only with networks, proxy services, and accounts you are authorized to use. Applicable laws, network policies, and third-party service terms still apply. The project does not authorize bypassing access restrictions, account controls, rate limits, or other protective measures. Availability and permission to access a service are separate from whether a connection succeeds.
 
-The launcher supports Apple Silicon and Intel Macs running macOS 13+, or Windows 10 1809+ / Windows 11 x64. Target apps must be detectable, directly launchable compatible Electron builds of ChatGPT, Antigravity App or Antigravity IDE. Intel Macs require compatible Intel or Universal target-app builds; the launcher cannot run Apple-Silicon-only apps on Intel Macs. Updates to the target application can change its behavior. The launcher cannot guarantee that all traffic follows the supplied settings: voice, WebRTC, UDP, and some child processes may behave differently. Diagnostics are snapshots, not a privacy, anonymity, security, or account-access guarantee.
+The launcher supports Apple Silicon and Intel Macs running macOS 13+, or Windows 10 1809+ / Windows 11 x64. macOS 14+ also supports Gemini and Muse. Both platforms support compatible Electron builds of ChatGPT, Antigravity App or Antigravity IDE. Intel Macs require compatible Intel or Universal target-app builds; the launcher cannot run Apple-Silicon-only apps on Intel Macs. Updates to the target application can change its behavior. The launcher cannot guarantee that all traffic follows the supplied settings: voice, WebRTC, UDP, and some child processes may behave differently. Diagnostics are snapshots, not a privacy, anonymity, security, or account-access guarantee.
 
 The Windows installer minimum is 1809 (build 17763), including 21H2 / 22H2 and corresponding LTSC editions. Automated tests run on Windows Server and do not replace on-device acceptance for each Windows 10 version. Target apps must also support the installed OS. See [compatibility details](WINDOWS-COMPATIBILITY.en.md).
 
@@ -24,7 +24,7 @@ The version-adjacent badge appears only when a newer stable launcher release has
 
 ## Remote proxy
 
-Open **Remote proxy** in the sidebar and connect to an Ubuntu 24.04 LTS server you administer (x86_64 or arm64) using an SSH password or private key. macOS also supports the system SSH agent. Deployment requires root or sudo access. On the first connection, verify the SSH ED25519 fingerprint using your provider's console.
+Open **Proxy manager → Deploy GOST** on Mac or **Remote proxy** on Windows and connect to an Ubuntu 24.04 LTS server you administer (x86_64 or arm64) using an SSH password or private key. macOS also supports the system SSH agent. Deployment requires root or sudo access. On the first connection, verify the SSH ED25519 fingerprint using your provider's console.
 
 On macOS, the editable server name and SSH username start as `VPS-1` and `root`. The TLS setting defaults to a public IP certificate and the HTTPS proxy port defaults to `8443`. You can edit the detected public IP or use a domain certificate. A domain must resolve to the server. Issuing and renewing the certificate requires a publicly reachable TCP port 80 that is available on the server. Restrict the proxy port in your cloud firewall to the configured source. Optional standard SOCKS5 uses a separate port with the same source restriction.
 

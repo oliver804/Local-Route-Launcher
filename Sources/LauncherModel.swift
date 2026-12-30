@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import Combine
 
 enum ApplicationControl {
+    @MainActor private(set) static var temporaryConfigActive = false
     static func running(_ target: TargetApplication) -> [NSRunningApplication] {
         NSRunningApplication.runningApplications(withBundleIdentifier: target.identifier).filter {
             $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == target.url && !$0.isTerminated
@@ -11,21 +12,36 @@ enum ApplicationControl {
     }
 
     @MainActor
-    static func launch(_ target: TargetApplication, endpoint: ProxyEndpoint) async throws -> NSRunningApplication {
+    static func launch(_ target: TargetApplication, endpoint: ProxyEndpoint, onStarted: ((pid_t) -> Void)? = nil) async throws -> NSRunningApplication {
+        let environment = try target.kind.launchEnvironment(endpoint)
+        if target.kind.isNative {
+            try await Task.detached { try target.checkNativeSignature() }.value
+        }
         guard NSRunningApplication.runningApplications(withBundleIdentifier: target.identifier).isEmpty else {
             throw LauncherError("ChatGPT 已在运行。请先停止 ChatGPT，再启动，新的代理设置才能生效。")
         }
         let config = NSWorkspace.OpenConfiguration()
-        config.arguments = endpoint.launchArguments
-        config.environment = endpoint.environment
+        config.arguments = target.kind.isNative ? [] : endpoint.launchArguments
+        config.environment = environment
         config.activates = true
-        return try await withCheckedThrowingContinuation { continuation in
-            NSWorkspace.shared.openApplication(at: target.url, configuration: config) { app, error in
-                if let error { continuation.resume(throwing: error) }
-                else if let app { continuation.resume(returning: app) }
-                else { continuation.resume(throwing: LauncherError("macOS 未返回启动结果。")) }
+        let lease = target.kind == .gemini ? try GeminiResolverLease.acquire() : nil
+        if lease != nil { temporaryConfigActive = true }
+        defer { if lease != nil { temporaryConfigActive = false } }
+        let app: NSRunningApplication
+        do {
+            app = try await NSWorkspace.shared.openApplication(at: target.url, configuration: config)
+            guard app.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == target.url else {
+                throw LauncherError("macOS 未返回启动结果。")
             }
+            onStarted?(app.processIdentifier)
+            if lease != nil { try await Task.sleep(nanoseconds: 5_000_000_000) }
+        } catch {
+            try lease?.release()
+            throw error
         }
+        try lease?.release()
+        guard !app.isTerminated else { throw LauncherError("macOS 未返回启动结果。") }
+        return app
     }
 }
 
@@ -37,6 +53,9 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var launchedEndpoint: ProxyEndpoint?
     @Published private(set) var remoteProfile: RemoteProxyProfile?
     private var remoteProfileID: UUID?
+    @Published var manualScheme: ProxyScheme { didSet { if oldValue != manualScheme { clearDiagnostics() } } }
+    private var relay: GOSTRelay?
+    var usesRelay: Bool { relay != nil }
     @Published var host: String { didSet { if host != oldValue { clearDiagnostics() } } }
     @Published var port: String { didSet { if port != oldValue { clearDiagnostics() } } }
     @Published var appPath: String
@@ -58,7 +77,11 @@ final class LauncherModel: ObservableObject {
 
     private let previewVersion: String?
     private let defaults: UserDefaults
+    private var launchedPID: pid_t?
     private var runningPIDs: [pid_t] = []
+    #if EMBEDDED_BRIDGE
+    private var embeddedApp: NSRunningApplication?
+    #endif
     private var lastSnapshot: DiagnosticSnapshot?
     private var lastProbe: ProxyProbe?
     private var statusTimer: Timer?
@@ -71,6 +94,7 @@ final class LauncherModel: ObservableObject {
         language = AppLanguage.resolve(saved: defaults.string(forKey: "interfaceLanguage"))
         host = defaults.string(forKey: kind.key("proxyHost")) ?? "127.0.0.1"
         port = defaults.string(forKey: kind.key("proxyPort")) ?? "7890"
+        manualScheme = defaults.string(forKey: kind.key("manualScheme")) == "https" ? .https : .http
         appPath = defaults.string(forKey: kind.key("targetPath")) ?? kind.defaultPath
         remoteProfileID = defaults.string(forKey: kind.key("remoteProxyID")).flatMap(UUID.init(uuidString:))
         remoteProfile = remoteProfiles.first { $0.id == remoteProfileID }
@@ -90,7 +114,7 @@ final class LauncherModel: ObservableObject {
     }
 
     func text(_ key: String, _ arguments: String...) -> String {
-        L10n.text(key, language: language, arguments: arguments).replacingOccurrences(of: "ChatGPT.app", with: kind.bundleName + ".app").replacingOccurrences(of: "ChatGPT", with: kind.name).replacingOccurrences(of: "OpenAI", with: "OpenAI / Google")
+        L10n.text(key, language: language, arguments: arguments).replacingOccurrences(of: "ChatGPT.app", with: kind.bundleName + ".app").replacingOccurrences(of: "ChatGPT", with: kind.name).replacingOccurrences(of: "OpenAI", with: "OpenAI / Google / Meta")
     }
 
     func setLanguage(_ value: AppLanguage) {
@@ -101,9 +125,14 @@ final class LauncherModel: ObservableObject {
         defaults.set(value.rawValue, forKey: "interfaceLanguage")
         clearDiagnostics()
         if let snapshot = previousSnapshot, let probe = previousProbe, let date = previousDate,
-           let endpoint = try? effectiveEndpoint() {
+           let endpoint = routeEndpoint {
             apply(snapshot: snapshot, probe: probe.localized(in: language, kind: kind), endpoint: endpoint, at: date)
         }
+        #if EMBEDDED_BRIDGE
+        if kind.isNative, let probe = previousProbe, let date = previousDate, let endpoint = routeEndpoint {
+            applyEmbedded(probe.localized(in: language, kind: kind), endpoint: endpoint, at: date)
+        }
+        #endif
         message = text("语言已切换，网络设置保持不变。")
         isError = false
     }
@@ -115,11 +144,26 @@ final class LauncherModel: ObservableObject {
         defaults.set("system", forKey: "interfaceLanguage")
     }
 
-    deinit { statusTimer?.invalidate() }
+    deinit { statusTimer?.invalidate(); relay?.stop() }
+
+    var hasLaunchOnlySettings: Bool {
+        #if EMBEDDED_BRIDGE
+        return false
+        #else
+        return kind.isNative
+        #endif
+    }
 
     var version: String { (try? TargetApplication(path: appPath, language: language, kind: kind).version) ?? text("未找到兼容应用") }
     private var routeEndpoint: ProxyEndpoint? { (running ? launchedEndpoint : nil) ?? (try? effectiveEndpoint()) }
-    var endpointLabel: String { routeEndpoint?.displayAddress ?? text("请检查代理设置") }
+    var endpointLabel: String {
+        #if PROXY_LIBRARY
+        return routeEndpoint?.displayAddress ?? RemoteCopy.text(language, "尚未选择代理", "No proxy selected")
+        #else
+        return routeEndpoint?.displayAddress ?? text("请检查代理设置")
+        #endif
+    }
+    var hasEndpoint: Bool { routeEndpoint != nil }
     var proxyChangeNeedsRestart: Bool {
         guard running, let launchedEndpoint, let saved = try? effectiveEndpoint() else { return false }
         return launchedEndpoint != saved
@@ -127,10 +171,33 @@ final class LauncherModel: ObservableObject {
     var isHTTPSRoute: Bool { routeEndpoint?.scheme == .https }
     var remoteSelection: UUID? { remoteProfileID }
 
+    var canStartWithProxy: Bool {
+        #if PROXY_LIBRARY
+        return (try? effectiveEndpoint()) != nil
+        #else
+        return true
+        #endif
+    }
+
+    #if PROXY_LIBRARY
+    func useLibraryItem(_ item: ProxyItem?, remote: RemoteProxyProfile?) {
+        let previous = try? effectiveEndpoint()
+        remoteProfileID = remote?.id
+        if remoteProfile != remote { remoteProfile = remote }
+        let manual = remote == nil ? item?.endpoint : nil
+        let newHost = manual?.host ?? ""
+        let newPort = manual.map { String($0.port) } ?? ""
+        if host != newHost { host = newHost }
+        if port != newPort { port = newPort }
+        if manualScheme != (manual?.scheme ?? .http) { manualScheme = manual?.scheme ?? .http }
+        if previous != item?.endpoint { clearDiagnostics(); isError = false }
+    }
+    #endif
+
     private func effectiveEndpoint() throws -> ProxyEndpoint {
         if let remoteProfile { return remoteProfile.settings.endpoint }
         if remoteProfileID != nil { throw LauncherError("请检查代理设置") }
-        return try ProxyEndpoint(host: host, port: port)
+        return try ProxyEndpoint(host: host, port: port, scheme: manualScheme)
     }
 
     func setRemote(_ profile: RemoteProxyProfile?) {
@@ -158,10 +225,29 @@ final class LauncherModel: ObservableObject {
 
     func updateRunning() {
         guard previewVersion == nil else { return }
-        let pids = (try? TargetApplication(path: appPath, language: language, kind: kind)).map(ApplicationControl.running)?.map(\.processIdentifier).sorted() ?? []
+        var pids = (try? TargetApplication(path: appPath, language: language, kind: kind)).map(ApplicationControl.running)?.map(\.processIdentifier).sorted() ?? []
+        #if EMBEDDED_BRIDGE
+        if kind.isNative, EmbeddedRoutes.shared.manages(kind) {
+            // An app update can temporarily remove its on-disk bundle. Do not
+            // detach while the launched process is alive or openApplication is pending.
+            let id = (kind == .gemini ? BridgeTarget.gemini : .muse).bundleID
+            pids = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .filter { !$0.isTerminated }.map(\.processIdentifier).sorted()
+            if let app = embeddedApp, !app.isTerminated, !pids.contains(app.processIdentifier) {
+                pids.append(app.processIdentifier)
+            }
+            if !busy && pids.isEmpty {
+                embeddedApp = nil
+                EmbeddedRoutes.shared.release(kind)
+            }
+        }
+        #endif
         if pids != runningPIDs {
             clearDiagnostics()
             launchedEndpoint = nil
+            launchedPID = nil
+            relay?.stop()
+            relay = nil
             runningPIDs = pids
         }
         running = !pids.isEmpty
@@ -184,11 +270,14 @@ final class LauncherModel: ObservableObject {
     @discardableResult
     private func persist() throws -> ProxyEndpoint {
         let endpoint = try effectiveEndpoint()
+        #if !PROXY_LIBRARY
         if remoteProfile == nil {
             host = endpoint.host; port = String(endpoint.port)
+            defaults.set(manualScheme.rawValue, forKey: kind.key("manualScheme"))
             defaults.set(host, forKey: kind.key("proxyHost"))
             defaults.set(port, forKey: kind.key("proxyPort"))
         }
+        #endif
         defaults.set(appPath, forKey: kind.key("targetPath"))
         return endpoint
     }
@@ -196,7 +285,7 @@ final class LauncherModel: ObservableObject {
     func save(source: RemoteProxyProfile?, selected: UUID?) {
         do {
             if selected != nil && source == nil { throw LauncherError("请检查代理设置") }
-            if source == nil { _ = try ProxyEndpoint(host: host, port: port) }
+            if source == nil { _ = try ProxyEndpoint(host: host, port: port, scheme: manualScheme) }
             if remoteProfileID != selected { setRemote(source) }
             save()
         } catch { notify(L10n.error(error, language: language), error: true) }
@@ -218,7 +307,7 @@ final class LauncherModel: ObservableObject {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.title = "Local Route Launcher"
         panel.prompt = text("选择")
-        panel.message = text("选择已安装的 ChatGPT.app（Electron 版本）")
+        panel.message = text(kind.isNative ? "请选择 ChatGPT 应用。" : "选择已安装的 ChatGPT.app（Electron 版本）")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let target = try TargetApplication(path: url.path, language: language, kind: kind)
@@ -240,16 +329,42 @@ final class LauncherModel: ObservableObject {
                 notify(text("ChatGPT 已在运行。请先停止 ChatGPT，再通过此工具启动。"), error: true)
                 return
             }
+            #if EMBEDDED_BRIDGE
+            if kind.isNative {
+                startEmbedded(target, endpoint: endpoint)
+                return
+            }
+            #endif
+            if kind == .gemini {
+                let alert = NSAlert()
+                alert.messageText = text("启动 ChatGPT")
+                alert.informativeText = text("如需启用代理解析，将临时创建 sys_preferences.json，启动约 5 秒后移除。不会覆盖已有配置。")
+                alert.addButton(withTitle: text("启动"))
+                alert.addButton(withTitle: text("取消"))
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+            }
             busy = true
             notify(text("正在测试代理连接…"))
             let selectedLanguage = language
             Task {
                 defer { busy = false; updateRunning() }
-                let probe = await Task.detached { ProxyProbe.check(endpoint, language: selectedLanguage, kind: target.kind) }.value
-                guard probe.usable else { notify(probe.description, error: true); return }
                 do {
-                    _ = try await ApplicationControl.launch(target, endpoint: endpoint)
+                    let bridge = kind.isNative && endpoint.scheme == .https ? try GOSTRelay(upstream: endpoint) : nil
+                    defer { if bridge !== relay { bridge?.stop() } }
+                    let local = try await bridge?.localEndpoint() ?? endpoint
+                    let probe = await Task.detached {
+                        ProxyProbe.check(local, language: selectedLanguage, kind: target.kind, onStart: bridge?.authorize)
+                    }.value
+                    guard probe.usable else {
+                        notify(bridge == nil ? probe.description : text("请检查 HTTPS 代理地址、端口、证书和 IP 白名单。") + "\n" + probe.description, error: true)
+                        return
+                    }
+                    bridge?.finishProbe()
+                    notify(text("启动 ChatGPT") + "…")
+                    let app = try await ApplicationControl.launch(target, endpoint: local, onStarted: bridge?.authorize)
                     updateRunning()
+                    relay = bridge
+                    launchedPID = app.processIdentifier
                     launchedEndpoint = endpoint
                     didLaunch?()
                     notify(text("已携带代理设置启动 ChatGPT。可点击“查看代理情况”确认实际连接。"))
@@ -300,19 +415,33 @@ final class LauncherModel: ObservableObject {
     func refresh() {
         guard !busy else { return }
         do {
-            let endpoint = try effectiveEndpoint()
+            let endpoint = try launchedEndpoint ?? effectiveEndpoint()
             let target = try TargetApplication(path: appPath, language: language, kind: kind)
             busy = true
             notify(text("正在检查代理、启动参数和应用连接…"))
             let selectedLanguage = language
+            let matchingPID = endpoint == launchedEndpoint ? launchedPID : nil
             Task {
                 defer { busy = false }
                 let probeTask = Task.detached { ProxyProbe.check(endpoint, language: selectedLanguage, kind: target.kind) }
-                let snapshotTask = Task.detached { try DiagnosticSnapshot.collect(target: target, endpoint: endpoint, language: selectedLanguage) }
+                #if EMBEDDED_BRIDGE
+                if kind.isNative {
+                    let probe = await probeTask.value
+                    updateRunning()
+                    applyEmbedded(probe, endpoint: endpoint)
+                    return
+                }
+                #endif
+                let snapshotTask = Task.detached { try DiagnosticSnapshot.collect(target: target, endpoint: endpoint, language: selectedLanguage, nativeLaunchPID: matchingPID) }
                 let probe = await probeTask.value
                 do {
-                    let snapshot = try await snapshotTask.value
+                    var snapshot = try await snapshotTask.value
                     updateRunning()
+                    if kind.isNative && endpoint.scheme == .https {
+                        let stats = matchingPID.flatMap { relay?.statistics(for: $0) }
+                        snapshot.relayRoutes = stats?.routes ?? []
+                        snapshot.relayTunnels = snapshot.configured ? stats?.tunnels : nil
+                    }
                     apply(snapshot: snapshot, probe: probe, endpoint: endpoint, at: Date())
                     notify(snapshot.warnings.isEmpty ? text("检查完成。连接情况是此刻的快照，可在 ChatGPT 请求后再次检查。") : text("检查完成，部分连接信息无法读取，请查看详细报告。"))
                 } catch {
@@ -324,6 +453,84 @@ final class LauncherModel: ObservableObject {
         } catch { notify(L10n.error(error, language: language).replacingOccurrences(of: "ChatGPT.app", with: kind.bundleName + ".app").replacingOccurrences(of: "ChatGPT", with: kind.name), error: true) }
     }
 }
+
+#if EMBEDDED_BRIDGE
+// Same LauncherView and persistence as the other apps. Only the routing mechanism
+// and the source of the diagnostic counters differ for native clients.
+extension LauncherModel {
+    private func startEmbedded(_ target: TargetApplication, endpoint: ProxyEndpoint) {
+        updateRunning()
+        busy = true
+        notify(text("正在测试代理连接…"))
+        let selectedLanguage = language
+        Task { [self] in
+            defer { busy = false; updateRunning() }
+            do {
+                try await Task.detached { try target.checkNativeSignature() }.value
+                let probe = await Task.detached {
+                    ProxyProbe.check(endpoint, language:selectedLanguage, kind:target.kind)
+                }.value
+                guard probe.usable else {
+                    applyEmbedded(probe, endpoint:endpoint)
+                    notify(probe.description, error:true)
+                    return
+                }
+                notify(text("启动 ChatGPT") + "…")
+                try await EmbeddedRoutes.shared.enable(target,endpoint:endpoint,language:selectedLanguage) { [weak self] error in
+                    self?.clearDiagnostics()
+                    self?.launchedEndpoint = nil
+                    self?.embeddedApp = nil
+                    self?.notify(error,error:true)
+                }
+                guard NSRunningApplication.runningApplications(withBundleIdentifier:target.identifier).isEmpty else {
+                    throw LauncherError(text("ChatGPT 已在运行。请先停止 ChatGPT，再通过此工具启动。"))
+                }
+                let app = try await NSWorkspace.shared.openApplication(at:target.url, configuration:.init())
+                if app.bundleIdentifier == target.identifier { embeddedApp = app }
+                guard !app.isTerminated, app.bundleIdentifier == target.identifier,
+                      app.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == target.url,
+                      EmbeddedRoutes.shared.active(kind,endpoint:endpoint) != nil
+                else { throw LauncherError("macOS 未返回启动结果。") }
+                updateRunning()
+                launchedEndpoint = endpoint
+                launchedPID = app.processIdentifier
+                didLaunch?()
+                applyEmbedded(probe, endpoint:endpoint)
+                notify(text("已携带代理设置启动 ChatGPT。可点击“查看代理情况”确认实际连接。"))
+            } catch is CancellationError {
+                notify(text("已取消"))
+            } catch {
+                notify(L10n.error(error,language:language),error:true)
+            }
+        }
+    }
+
+    private func applyEmbedded(_ probe: ProxyProbe, endpoint: ProxyEndpoint, at date: Date = Date()) {
+        let route = EmbeddedRoutes.shared.active(kind,endpoint:endpoint)
+        let stats = route?.snapshot()
+        let count = route?.connections() ?? 0
+        let target: BridgeTarget = kind == .gemini ? .gemini : .muse
+        let total = stats?.tunnels[target] ?? 0
+        lastProbe = probe
+        checkedAt = date
+        proxyOK = probe.usable
+        proxyStatus = text(proxyOK ? "隧道与 TLS 连通" : "连接未通过")
+        parameterOK = route != nil
+        parameterStatus = !running ? text("ChatGPT 未运行") : (parameterOK ? text("与当前代理地址匹配") : text("未确认 / 需重启"))
+        connectionOK = count > 0
+        connectionStatus = connectionOK ? text("观察到 %@ 条连接",String(count)) : text("尚未观察到")
+        backendOK = route != nil
+        backendStatus = "ProxyBridge · " + text(backendOK ? "运行中" : "未运行")
+        let traffic = RemoteCopy.text(language,"累计隧道 \(total)  ·  DNS 应答 \(stats?.dns ?? 0)  ·  失败 \(stats?.errors ?? 0)",
+                                      "Tunnels \(total)  ·  DNS replies \(stats?.dns ?? 0)  ·  Errors \(stats?.errors ?? 0)")
+        details = [kind.name + "   " + endpoint.url, appPath, date.formatted(), "",
+                   text("代理探测：%@",probe.description), backendStatus, parameterStatus,
+                   text("实际连接：%@",connectionStatus),traffic,"",
+                   text("代理探测由启动器独立发起，不等于 ChatGPT 已使用代理。语音 / WebRTC / UDP 与不支持代理环境变量的子进程不在保证范围内。")].joined(separator:"\n")
+        notify(text("检查完成。连接情况是此刻的快照，可在 ChatGPT 请求后再次检查。"))
+    }
+}
+#endif
 
 enum AppTheme: String, CaseIterable, Identifiable {
     case system, light, dark
@@ -342,6 +549,13 @@ final class LauncherStore: ObservableObject {
     let updates: UpdateModel
     @Published private(set) var remoteProfiles: [RemoteProxyProfile]
     @Published var showingRemote = false
+    #if PROXY_LIBRARY
+    @Published var library = ProxyLibrary()
+    @Published var checkingProxies = Set<UUID>()
+    @Published var checkingAllProxies = false
+    @Published var proxyResults: [UUID: ProxyProbe] = [:]
+    var libraryDefaults: UserDefaults { defaults }
+    #endif
     struct RemoteCheck {
         let at: Date
         let health: RemoteProxyHealth
@@ -365,7 +579,12 @@ final class LauncherStore: ObservableObject {
         }
         else { remoteProfiles.append(profile) }
         saveRemoteProfiles()
+        #if PROXY_LIBRARY
+        proxyResults[profile.id] = nil
+        applyLibrary()
+        #else
         for model in models.values { model.updateRemote(profile) }
+        #endif
     }
 
     func recordRemoteObservation(_ reply: RemoteProxyReply, health: RemoteProxyHealth, in profile: inout RemoteProxyProfile) {
@@ -397,7 +616,11 @@ final class LauncherStore: ObservableObject {
         remoteOperations.removeValue(forKey: profile.id)
         remoteVersionReads.remove(profile.id)
         saveRemoteProfiles()
+        #if PROXY_LIBRARY
+        forgetProxy(profile.id)
+        #else
         for model in models.values { model.remoteWasUninstalled(profile.id) }
+        #endif
     }
 
     private func saveRemoteProfiles() {
@@ -494,6 +717,25 @@ final class LauncherStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard, monitor: Bool = true, previewVersion: String? = nil) {
         self.defaults = defaults
+        #if PROXY_LIBRARY
+        // Upgrade this installation first. Only use a local preview library
+        // when there is no saved configuration in the stable app.
+        var previous: [[String: Any]] = []
+        if defaults === UserDefaults.standard, defaults.object(forKey: ProxyLibrary.storageKey) == nil {
+            let current = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
+            let configured = current["remoteProxies"] != nil || ApplicationKind.allCases.contains { kind in
+                ["proxyHost","proxyPort","remoteProxyID","targetPath"].contains { current[kind.key($0)] != nil }
+            }
+            if !configured {
+                previous = ["local.route.EmbeddedTest8", "local.route.EmbeddedTest7"]
+                    .compactMap { defaults.persistentDomain(forName: $0) }
+            }
+        }
+        ProxyLibrary.migrate(defaults, previous: previous)
+        library = defaults.data(forKey: ProxyLibrary.storageKey).flatMap {
+            try? JSONDecoder().decode(ProxyLibrary.self, from: $0)
+        } ?? ProxyLibrary()
+        #endif
         let saved = defaults.data(forKey: "remoteProxies").flatMap { try? JSONDecoder().decode([RemoteProxyProfile].self, from: $0) } ?? []
         remoteProfiles = saved
         allowsTargetChecks = monitor && previewVersion == nil
@@ -503,6 +745,9 @@ final class LauncherStore: ObservableObject {
         models = Dictionary(uniqueKeysWithValues: ApplicationKind.allCases.map {
             ($0, LauncherModel(defaults: defaults, monitor: monitor, previewVersion: previewVersion, kind: $0, remoteProfiles: saved))
         })
+        #if PROXY_LIBRARY
+        applyLibrary()
+        #endif
         updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         if allowsTargetChecks {
             Task { [weak self] in await self?.checkAutomaticUpdates(startup: true) }

@@ -6,7 +6,7 @@ Local Route Launcher 是独立开发、采用 MIT 许可证的工具，用于向
 
 请仅用于有权使用的网络、代理服务和账号，并遵守适用法律、网络管理规定及第三方服务条款。项目不授予绕过访问限制、账号控制、速率限制或其他保护措施的权限。连接成功不等于拥有访问权限，也不代表服务一定可用。
 
-启动器支持 Apple Silicon / Intel Mac（macOS 13+），以及 Windows 10 1809+ / Windows 11 x64。目标应用需为可识别且可直接启动的兼容 Electron 版 ChatGPT、Antigravity App 或 Antigravity IDE。Intel Mac 还要求目标应用提供兼容的 Intel 或 Universal 版本；仅支持 Apple Silicon 的目标应用不能因此运行在 Intel Mac 上。目标应用更新可能改变行为。不保证全部流量遵循配置，语音、WebRTC、UDP 及部分子进程可能采用其他连接方式。诊断结果只是即时快照，不构成隐私、匿名、安全或账号可用性保证。
+启动器支持 Apple Silicon / Intel Mac（macOS 13+），以及 Windows 10 1809+ / Windows 11 x64。macOS 14 及以上另支持 Gemini 和 Muse。两平台均支持可直接启动的兼容 Electron 版 ChatGPT、Antigravity App 或 Antigravity IDE。Intel Mac 还要求目标应用提供兼容的 Intel 或 Universal 版本；仅支持 Apple Silicon 的目标应用不能因此运行在 Intel Mac 上。目标应用更新可能改变行为。不保证全部流量遵循配置，语音、WebRTC、UDP 及部分子进程可能采用其他连接方式。诊断结果只是即时快照，不构成隐私、匿名、安全或账号可用性保证。
 
 Windows 安装最低版本为 1809（build 17763），包含 21H2 / 22H2 及对应 LTSC；自动测试运行在 Windows Server，不能替代各 Windows 10 版本的实机验收。目标应用也必须支持当前系统。[详细兼容性说明](WINDOWS-COMPATIBILITY.md)。
 
@@ -18,13 +18,13 @@ Windows：需要能够直接启动的 兼容 Electron 应用；受限制的商�
 
 ## 界面与更新
 
-在左侧选择应用；右侧分别保存该应用的地址、端口与路径。右上角的语言、外观和 GitHub 图标提供全局入口，菜单栏/托盘中也可访问。关闭主窗口仍可从菜单栏/托盘打开。
+Mac 在「代理管理」中添加代理，再为各应用选择。使用 Gemini 或 Muse 前先退出两款应用，按提示批准 ProxyBridge 扩展。代理开启期间两款应用都要从启动器打开，直接打开的应用可能无法联网。右上角的语言、外观和 GitHub 图标提供全局入口，菜单栏/托盘中也可访问。关闭主窗口仍可从菜单栏/托盘打开。
 
 仅在发现可下载的稳定新版时，版本旁显示“有更新”。点击直接下载当前平台和构建架构对应的安装包，再运行安装包完成更新；无中间弹窗，没有新版时不显示按钮。更新检查仅针对启动器，网络不可用不影响使用。
 
 ## 远程代理
 
-在左栏打开「远程代理」，用 SSH 密码或私钥连接自己管理的 Ubuntu 24.04 LTS 服务器（x86_64 或 arm64）。macOS 还可使用系统 SSH agent。需要 root 或可执行 sudo 的账户。首次连接时从云厂商控制台核对 SSH ED25519 指纹。
+Mac 打开「代理管理 → 部署 GOST」，Windows 打开「远程代理」，用 SSH 密码或私钥连接自己管理的 Ubuntu 24.04 LTS 服务器（x86_64 或 arm64）。macOS 还可使用系统 SSH agent。需要 root 或可执行 sudo 的账户。首次连接时从云厂商控制台核对 SSH ED25519 指纹。
 
 在 macOS 上，服务器名称和 SSH 用户名预填 `VPS-1` 和 `root`，可直接修改。TLS 默认选中「使用公网IP证书」，HTTPS 代理端口默认 `8443`。可编辑检测到的 IP，或切换到域名证书。域名要解析到服务器。证书签发和续签需要公网 TCP 80 可用，且端口未被服务器上的其他服务占用。将代理端口的云安全组入站限制在配置的客户端来源。可选的标准 SOCKS5 使用独立端口，并按相同来源限制访问。
 

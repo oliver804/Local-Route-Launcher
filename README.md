@@ -2,7 +2,7 @@
 <p align="center">macOS 和 Windows 上的按应用代理配置工具</p>
 
 <p align="center">
-  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.5.2"><img src="https://img.shields.io/badge/version-1.5.2-168570" alt="Version 1.5.2"></a>
+  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0"><img src="https://img.shields.io/badge/version-1.6.0-168570" alt="Version 1.6.0"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-333333" alt="macOS 13+">
   <img src="https://img.shields.io/badge/macOS-arm64_%7C_x86__64-333333" alt="Apple Silicon and Intel">
   <img src="https://img.shields.io/badge/Windows-10%2F11_x64-0078D4" alt="Windows 10 / 11 x64">
@@ -11,14 +11,14 @@
 <p align="center">
   <b>简体中文</b> · <a href="README.en.md">English</a><br>
   <a href="https://oliver804.github.io/Local-Route-Launcher/">官网</a> ·
-  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.5.2">下载安装</a> ·
+  <a href="https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0">下载安装</a> ·
   <a href="https://github.com/oliver804/Local-Route-Launcher/releases">版本记录</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#常见问题">常见问题</a> ·
   <a href="https://github.com/oliver804/Local-Route-Launcher/issues">反馈问题</a>
 </p>
 
-> 当前稳定版：[v1.5.2](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.5.2)。修复应用更新提示未及时消失的问题。
+> 当前稳定版：[v1.6.0](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0)。Mac 新增代理管理，macOS 14 及以上支持 Gemini 和 Muse。
 
 ## 预览
 
@@ -33,7 +33,7 @@
   </tr>
 </table>
 
-<sub>macOS v1.5.0。截图使用示例私网地址，实际部署请使用服务器公网 IP 或已解析的域名。</sub>
+<sub>macOS v1.6.0。截图使用示例私网地址，实际部署请使用服务器公网 IP 或已解析的域名。</sub>
 
 <table>
   <tr><th width="50%">远程代理服务器列表</th><th width="50%">GOST 服务管理</th></tr>
@@ -60,11 +60,11 @@
 
 Local Route Launcher 是一款开源桌面工具，可为兼容的 ChatGPT、Antigravity App 和 Antigravity IDE 保存独立的代理启动配置。你可以使用已有代理，也可以在自己管理的 Ubuntu 24.04 LTS 服务器上部署 GOST。
 
-它通过应用支持的启动参数与环境变量设置代理，不修改系统代理或 DNS。macOS 使用 SwiftUI + AppKit，Windows 使用 WPF 并内置 .NET 运行库。
+Mac 版可在「代理管理」中添加代理，供多个应用共用或各自选择。macOS 14 及以上还支持 Gemini 和 Muse。无需切换系统代理或修改系统 DNS。
 
 ## 功能
 
-- **多应用管理**：左侧选择 ChatGPT、Antigravity App 或 Antigravity IDE，分别启停、保存配置和检查连接。
+- **多应用管理**：在左侧选择应用，分别启停、选择代理和检查连接。
 - **独立代理**：每个应用独立保存地址与端口，可使用无需代理账号认证的 HTTP 或混合代理端口，也可选用已部署的 GOST HTTPS 入口。
 - **远程代理**：通过 SSH 密码或私钥部署 GOST，查看服务状态、调整允许访问的来源、维护服务并按应用分配。[查看远程代理说明](docs/USAGE.md#远程代理)。
 - **启动与停止**：携带代理配置启动所选应用，也可请求其正常退出；不会强制关闭未保存的工作。
@@ -80,15 +80,15 @@ Local Route Launcher 是一款开源桌面工具，可为兼容的 ChatGPT、Ant
 
 | 版本 | 运行环境 | 下载 |
 | --- | --- | --- |
-| **v1.5.2** | Apple Silicon · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.5.2/Local-Route-Launcher-1.5.2-arm64.dmg) |
-| **v1.5.2** | Intel · x86_64 · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.5.2/Local-Route-Launcher-1.5.2-x86_64.dmg) |
-| **v1.5.2** | Windows 10 1809+ / Windows 11 · x64 | [下载 EXE 安装包](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.5.2/Local-Route-Launcher-1.5.2-windows-x64-setup.exe) |
+| **v1.6.0** | Apple Silicon · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.0/Local-Route-Launcher-1.6.0-arm64.dmg) |
+| **v1.6.0** | Intel · x86_64 · macOS 13+ | [下载 DMG](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.0/Local-Route-Launcher-1.6.0-x86_64.dmg) |
+| **v1.6.0** | Windows 10 1809+ / Windows 11 · x64 | [下载 EXE 安装包](https://github.com/oliver804/Local-Route-Launcher/releases/download/v1.6.0/Local-Route-Launcher-1.6.0-windows-x64-setup.exe) |
 
 在苹果菜单 →「关于本机」查看芯片：Apple M 系列选 **arm64**，Intel 处理器选 **x86_64**。两种安装包都要求 macOS 13+。
 
-打开 DMG，将 **Local Route Launcher** 拖入 **Applications（应用程序）**。[发布页面](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.5.2)同时提供源码包和 SHA-256 校验文件。
+打开 DMG，将 **Local Route Launcher** 拖入 **Applications（应用程序）**。[发布页面](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0)同时提供源码包和 SHA-256 校验文件。
 
-> 支持可识别的 **Electron 版 ChatGPT、Antigravity App 和 Antigravity IDE**，目标应用也必须提供适用于本机芯片的版本；Intel Mac 需要目标应用的 Intel 或通用版本，启动器不能让仅支持 Apple Silicon 的应用在 Intel 上运行。旧版原生 ChatGPT 仍不支持。
+> macOS 14 及以上另支持 Gemini 和 Muse。两平台均支持可识别的 **Electron 版 ChatGPT、Antigravity App 和 Antigravity IDE**，目标应用也必须提供适用于本机芯片的版本；Intel Mac 需要目标应用的 Intel 或通用版本，启动器不能让仅支持 Apple Silicon 的应用在 Intel 上运行。旧版原生 ChatGPT 仍不支持。
 
 **Windows：**运行 EXE 安装包，按提示安装到当前用户，无需另装 .NET。应用支持九种语言、系统托盘和深浅外观。自动查找已安装的兼容应用；找不到时使用「选择应用」指定所选应用的 EXE。Windows ARM64 尚未验证，不作为支持平台。
 
@@ -98,14 +98,14 @@ Local Route Launcher 是一款开源桌面工具，可为兼容的 ChatGPT、Ant
 
 ## 快速开始
 
-1. 准备已有代理，或从「远程代理」部署 GOST。
-2. 在左侧选择应用，填写代理地址与端口（如 `127.0.0.1` 和 `7890`），或选择已部署的服务器，然后保存。
+1. Mac 打开「代理管理」，添加已有代理或部署 GOST。Windows 可在应用页填写地址和端口，也可从「远程代理」部署 GOST。
+2. 为应用选择代理。Mac 可跟随默认代理或指定一个固定代理。
 3. 保存工作并正常退出所选应用，再点击对应的 **启动** 按钮。
 4. 点击 **查看代理情况** 检查连接，按需打开详细报告。
 
 **修改配置后需要重启对应应用，后续也请通过启动器打开。** 从 Dock 直接打开应用，不会自动附带这里保存的代理配置。
 
-关闭主窗口后，仍可从 macOS 菜单栏或 Windows 系统托盘操作。退出启动器不会停止已运行的应用。
+**Gemini 和 Muse** 需要 macOS 14 或更高版本。首次使用前退出两款应用，按提示允许内置 ProxyBridge 扩展。代理运行期间两款应用都请通过启动器打开，单独打开的另一款可能无法联网。先停止这两款应用，再退出启动器。关闭主窗口后仍可从菜单栏操作。
 
 ## 常见问题
 
@@ -174,7 +174,7 @@ make dmg         # 生成 DMG、源码 ZIP 和校验文件
 make verify      # 验证安装包、签名与图标
 ```
 
-应用输出到 `build/release/<architecture>/`，发布文件输出到 `dist/1.5.2/`。[`VERSION`](VERSION) 是构建版本的唯一来源。
+应用输出到 `build/release/<architecture>/`，发布文件输出到 `dist/1.6.0/`。[`VERSION`](VERSION) 是构建版本的唯一来源。
 
 `make integration`、`make ui` 需要已登录的 macOS 图形会话，仅操作独立测试应用与窗口；`make previews` 可生成模拟数据界面预览。
 
@@ -186,7 +186,7 @@ make verify      # 验证安装包、签名与图标
 ./scripts/build-windows.ps1 -Test
 ```
 
-安装包输出到 `dist/1.5.2/`。测试使用隔离应用，不操作真实 ChatGPT 账号。
+安装包输出到 `dist/1.6.0/`。测试使用隔离应用，不操作真实 ChatGPT 账号。
 
 欢迎提交 [Issue](https://github.com/oliver804/Local-Route-Launcher/issues) 或 PR。开发细节参见[贡献指南](CONTRIBUTING.md)、[架构说明](docs/ARCHITECTURE.md)和[发布指南](docs/RELEASING.md)。
 

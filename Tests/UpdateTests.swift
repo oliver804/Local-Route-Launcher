@@ -74,6 +74,8 @@ enum UpdateTests {
         check(TargetReleases.chatGPTVersion(appcast.replacingOccurrences(of: "<item>", with: "<item><sparkle:channel>beta</sparkle:channel>"), architecture: "arm64", system: supportedOS) == nil, "Exclude beta appcast items")
         let googlePlatform = ReleaseUpdate.MacArchitecture.current == .arm64 ? "darwin-arm" : "darwin-x64"
         let scopedGoogle = google.replacingOccurrences(of: "darwin-arm", with: googlePlatform)
+        let nativeUpdates = await TargetReleases.check([.gemini, .muse]) { _ in fatalError("Unrelated update feed") }
+        check(nativeUpdates.isEmpty, "Native clients have no verified feed")
         let singleApp = await TargetReleases.check([.antigravity]) { url in
             precondition(url == TargetReleases.google, "Launching Antigravity must not query OpenAI")
             return scopedGoogle

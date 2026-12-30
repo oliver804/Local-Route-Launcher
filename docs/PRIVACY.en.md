@@ -8,9 +8,13 @@ The interface language, proxy host, port, and selected application path are stor
 
 ## Network requests
 
-Before launch or when a user requests a check, the launcher sends a HEAD request to `https://chatgpt.com/` through the configured proxy to verify CONNECT and TLS. It sends no ChatGPT account credentials. The website still receives ordinary request information such as the proxy's exit IP address.
+Before launch or when a user requests a check, the launcher sends a HEAD request to the selected app’s service through the configured proxy to verify CONNECT and TLS. It sends no ChatGPT account credentials. The website still receives ordinary request information such as the proxy's exit IP address.
 
 ChatGPT and the proxy service handle their own data. The launcher has no telemetry, analytics SDK, automatic upload, download, or installation service.
+
+## Gemini and Muse
+
+On Mac, the bundled ProxyBridge network extension matches connections by app and can see connection metadata. App-originated UDP 53 queries go to Google Public DNS over HTTPS via the assigned proxy. Global DNS proxying and traffic logging are disabled. Unmatched processes, system requests or an extension failure may allow direct connections.
 
 ## Remote proxy
 

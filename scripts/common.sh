@@ -20,7 +20,10 @@ APP_PATH="$PROJECT_ROOT/build/release/$MACOS_ARCH/Local Route Launcher.app"
 RELEASE_DIR="$PROJECT_ROOT/dist/$PROJECT_VERSION"
 DMG_NAME="Local-Route-Launcher-$PROJECT_VERSION-$MACOS_ARCH.dmg"
 SOURCE_NAME="Local-Route-Launcher-$PROJECT_VERSION-source.zip"
-APP_SOURCES=(Sources/Localization.swift Sources/AdditionalTranslations.swift Sources/BrandMark.swift Sources/ProxyCore.swift Sources/ReleaseUpdate.swift Sources/RemoteProxy.swift Sources/LauncherModel.swift Sources/RemoteProxyUI.swift Sources/LauncherApp.swift)
+APP_SOURCES=(Sources/Localization.swift Sources/AdditionalTranslations.swift Sources/BrandMark.swift Sources/ProxyCore.swift Sources/NativeProxy.swift Sources/GOSTRelay.swift Sources/ReleaseUpdate.swift Sources/RemoteProxy.swift Sources/LauncherModel.swift Sources/RemoteProxyUI.swift Sources/LauncherApp.swift)
+ROUTING_SOURCES=(Sources/Routing/{Tunnel,DNSClient,LocalBridge}.swift)
+RELEASE_SOURCES=("${APP_SOURCES[@]}" Sources/{ProxyLibrary,ProxyLibraryUI}.swift "${ROUTING_SOURCES[@]}" Sources/Routing/Controller.swift)
+RELEASE_FLAGS=(-D EMBEDDED_BRIDGE -D PROXY_LIBRARY)
 COMMON_SWIFT_FLAGS=(-swift-version 5 -file-compilation-dir .
   -debug-prefix-map "$PROJECT_ROOT=." -file-prefix-map "$PROJECT_ROOT=.")
 SWIFT_FLAGS=("${COMMON_SWIFT_FLAGS[@]}" -target "$MACOS_ARCH-apple-macosx13.0"

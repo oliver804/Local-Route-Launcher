@@ -84,7 +84,30 @@ enum RemoteProxyTests {
         check(restored.remoteUsers(profile).isEmpty, "Unbound profiles are eligible for removal")
         restored.current.setRemote(profile)
         check(restored.remoteUsers(profile) == [.chatgpt], "Uninstall identifies assigned users")
+        for kind in [ApplicationKind.gemini, .muse] {
+            let model = restored.models[kind]!
+            model.manualScheme = .https
+            model.host = "manual.example.org"
+            model.port = "8443"
+            model.save()
+            model.setRemote(profile)
+            let loaded = LauncherModel(defaults: defaults, monitor: false, previewVersion: "dev", kind: kind, remoteProfiles: [profile])
+            check(loaded.endpointLabel == endpoint.url && loaded.remoteSelection == profile.id, "Native managed route persists")
+            loaded.setRemote(nil)
+            check(loaded.endpointLabel == "https://manual.example.org:8443", "Native manual route preserves TLS")
+            model.setRemote(profile)
+        }
+        let socket = TCPConnection(pid: 21, route: "127.0.0.1:50123->127.0.0.1:50000")
+        var snapshot = DiagnosticSnapshot(mainPIDs: [21], configured: true, arguments: "", connections: [socket], warnings: [])
+        snapshot.relayRoutes = []
+        check(!snapshot.matches(socket, endpoint: endpoint), "Local socket without TLS reply is not a confirmed connection")
+        snapshot.relayRoutes = [socket.route]
+        check(snapshot.matches(socket, endpoint: endpoint), "Correlate an app socket with this relay")
+        let other = TCPConnection(pid: 22, route: socket.route)
+        check(!snapshot.matches(other, endpoint: endpoint), "Do not attribute another process's connection")
         restored.removeRemote(profile)
+        check(restored.models[.muse]?.isHTTPSRoute == false && restored.models[.gemini]?.isHTTPSRoute == false,
+              "Missing managed route cannot fall back to manual HTTPS")
         check(restored.remoteProfiles.isEmpty, "Removing a profile updates the list")
         check(restored.current.remoteProfile == nil && restored.current.remoteSelection == profile.id && restored.current.isError,
               "Uninstall invalidates the selected remote without silently switching routes")

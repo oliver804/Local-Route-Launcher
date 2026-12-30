@@ -80,6 +80,10 @@ enum LanguageTests {
         let store = LauncherStore(defaults: defaults, monitor: false)
         check(store.models[.chatgpt]!.port == "8080", "Legacy ChatGPT settings retained")
         check(store.models[.antigravity]!.port == "7890", "New apps do not inherit legacy overrides")
+        store.models[.gemini]!.port = "7900"
+        store.models[.gemini]!.save()
+        store.models[.muse]!.port = "7901"
+        store.models[.muse]!.save()
         store.models[.antigravity]!.port = "7891"
         store.models[.antigravity]!.save()
         store.models[.antigravityIDE]!.port = "7892" // Draft only.
@@ -96,6 +100,7 @@ enum LanguageTests {
         check(restored.theme == .dark, "Restore saved appearance")
         store.theme = .system
         check(defaults.string(forKey: "interfaceTheme") == "system" && store.theme.appearance == nil, "Follow-system releases the appearance override")
+        check(restored.models[.gemini]!.port == "7900" && restored.models[.muse]!.port == "7901", "Native profiles persist separately")
         check(restored.selected == .antigravityIDE, "Selected app persists")
         check(restored.models[.antigravity]!.port == "7891" && restored.current.port == "7890", "Only saved per-app configuration persists")
         check(restored.models[.chatgpt]!.host == "localhost", "Other app settings unchanged")

@@ -173,6 +173,15 @@ enum L10n {
         "连接快照不证明全部流量均经过代理；域名代理地址与数字 IP 可能无法直接匹配。其他连接也可能来自本地工具或子进程。": "A snapshot does not prove all traffic uses the proxy. Proxy hostnames may not match numeric IP addresses. Other connections may belong to local tools or child processes.",
         "代理探测由启动器独立发起，不等于 ChatGPT 已使用代理。语音 / WebRTC / UDP 与不支持代理环境变量的子进程不在保证范围内。": "The launcher runs the probe independently; it does not prove ChatGPT used the proxy. Voice, WebRTC, UDP, and child processes that ignore proxy environment variables are not guaranteed to use it.",
         "独立开源工具，与 OpenAI 无隶属或背书关系。": "Independent open-source tool. Not affiliated with or endorsed by OpenAI.",
+        "实验性 HTTPS 转发，部分请求仍会直连。请保持启动器运行。": "Experimental HTTPS relay. Some requests still connect directly. Keep the launcher running.",
+        "退出将断开 %@ 的 HTTPS 代理。": "Quitting disconnects the HTTPS proxy for %@.",
+        "请检查 HTTPS 代理地址、端口、证书和 IP 白名单。": "Check the HTTPS proxy address, port, certificate and IP allowlist.",
+        "本次启动后建立的 CONNECT 隧道数：%@。登录和聊天仍可能需要直连。": "CONNECT tunnels established since launch: %@. Sign-in and chat may still need direct access.",
+        "启动设置": "Launch settings",
+        "请先正常打开一次 Gemini。已有的 sys_preferences.json 须启用 EnableProxyResolver，启动器不会覆盖它。": "Open Gemini normally once. If sys_preferences.json exists, EnableProxyResolver must be true. The launcher will not overwrite the file.",
+        "未移除 Gemini 临时设置，请检查 sys_preferences.json。": "Gemini temporary settings remain. Check sys_preferences.json.",
+        "无法验证 %@ 的官方签名，已取消启动。": "Could not verify the official signature of %@. Launch cancelled.",
+        "如需启用代理解析，将临时创建 sys_preferences.json，启动约 5 秒后移除。不会覆盖已有配置。": "If needed, the launcher creates sys_preferences.json to enable proxy resolution and removes it about 5 seconds after launch. Existing settings are preserved.",
     ]
     static func text(_ key: String, language: AppLanguage = .current, arguments: [String] = []) -> String {
         let template = language == .chinese ? key : (AdditionalTranslations.values[language]?[key] ?? english[key] ?? key)

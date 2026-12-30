@@ -118,7 +118,7 @@ def main():
         assert 'Local Route Launcher' in page.title, 'Search title does not identify the project'
         if not is_article and not is_guide:
             html = path.read_text()
-            assert all(term in html for term in ('ChatGPT', 'Antigravity App', 'Antigravity IDE', 'macOS', 'Windows')), 'Home page omits a supported app or platform'
+            assert all(term in html for term in ('ChatGPT', 'Antigravity App', 'Antigravity IDE', 'Gemini', 'Muse', 'macOS 14', 'Windows')), 'Home page omits a supported app or platform'
             assert 'aria-labelledby="apps-title"' in html, 'Missing supported-app overview'
             assert 'gost/' in page.links, 'Home page must link to the GOST setup guide'
         assert page.meta.get('og:title') == page.title, 'Search and sharing titles differ'

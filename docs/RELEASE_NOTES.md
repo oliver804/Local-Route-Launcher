@@ -1,4 +1,5 @@
-## Local Route Launcher 1.5.2
+- Mac 新增代理管理。添加一次，多个应用可共用，也能各自选择。
+- macOS 14 及以上支持单独启动和停止 Gemini、Muse。
 
-- 修复应用更新后仍显示旧提示的问题。
-- Fixed update badges that could remain visible after an app was updated.
+- Save a proxy once on Mac and share it across apps or choose one per app.
+- Start and stop Gemini and Muse independently on macOS 14 or later.
