@@ -123,3 +123,12 @@ No hay conexiones establecidas visibles
 Una instantánea no demuestra que todo el tráfico use el proxy. Los nombres de host pueden no coincidir con direcciones IP numéricas. Otras conexiones pueden pertenecer a herramientas locales o procesos secundarios.
 El iniciador prueba el proxy por separado; no demuestra que ChatGPT lo haya usado. No se garantiza que voz, WebRTC, UDP ni procesos secundarios que ignoran las variables de entorno usen el proxy.
 Herramienta independiente y de código abierto. No está afiliada a OpenAI ni cuenta con su respaldo.
+Reenvío HTTPS experimental. Algunas solicitudes van directamente. Mantén abierto el iniciador.
+Al salir, se desconectará el proxy HTTPS de %@.
+Comprueba la dirección, el puerto, el certificado y la lista de IP permitidas del proxy HTTPS.
+Túneles CONNECT establecidos desde el inicio: %@. El acceso y el chat pueden requerir conexión directa.
+Configuración de inicio
+Abre Gemini normalmente una vez. Si existe sys_preferences.json, EnableProxyResolver debe ser true. No se sobrescribirá el archivo.
+Quedaron ajustes temporales de Gemini. Revisa sys_preferences.json.
+No se pudo verificar la firma oficial de %@. Inicio cancelado.
+Si hace falta, se creará sys_preferences.json para detectar el proxy y se eliminará unos 5 segundos después del inicio. Se conserva la configuración existente.

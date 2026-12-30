@@ -17,6 +17,13 @@ codesign --verify --deep --strict "$MOUNTED_APP"
 cmp "$APP_PATH/Contents/MacOS/LocalRouteLauncher" "$MOUNTED_APP/Contents/MacOS/LocalRouteLauncher"
 ICON_FILE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$MOUNTED_APP/Contents/Info.plist")"
 cmp "$APP_PATH/Contents/Resources/$ICON_FILE" "$MOUNTED_APP/Contents/Resources/$ICON_FILE"
+helper=Contents/Helpers/ProxyBridge.app
+ext=Contents/Library/SystemExtensions/com.interceptsuite.ProxyBridge.extension.systemextension
+diff -rq "$APP_PATH/$helper" "$MOUNTED_APP/$helper"
+for part in "$MOUNTED_APP/$helper" "$MOUNTED_APP/$helper/$ext"; do
+    codesign --verify --strict --all-architectures -R='anchor apple generic and certificate leaf[subject.OU] = "L4HJT32Z59"' "$part"
+done
+cmp Resources/ProxyBridge-LICENSE.txt "$MOUNTED_APP/Contents/Resources/ProxyBridge-LICENSE.txt"
 python3 scripts/privacy-check.py --bundle "$MOUNTED_APP"
 swiftc "${HOST_SWIFT_FLAGS[@]}" scripts/verify-icon.swift -o "$BUILD_DIR/verify-icon"
 if [[ "${SKIP_SYSTEM_ICON_CHECK:-0}" == 1 ]]; then

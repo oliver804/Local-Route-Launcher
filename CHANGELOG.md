@@ -1,5 +1,35 @@
 # Changelog / 更新日志
 
+## 1.6.0
+
+- Mac 和 Windows 都可统一管理代理，为每个应用单独选择。
+- 支持一键启停 Gemini 和 Muse（macOS 14+，Windows x64 实验性支持）。
+- 可导入已有 GOST 服务器，新部署默认使用 HTTPS 端口 7890。
+
+- Manage proxies on Mac and Windows and choose one per app.
+- Start and stop Gemini and Muse on macOS 14+ and Windows x64 (experimental on Windows).
+- Import existing GOST deployments. New HTTPS proxies default to port 7890.
+
+## 1.5.2
+
+- 修复应用更新后仍显示旧提示的问题。
+- Fixed update badges that could remain visible after an app was updated.
+
+## 1.5.1 — 2026-12-02
+
+- Improve main window startup and reopening on macOS (#8).
+- 改善 macOS 主窗口的启动与恢复（#8）。
+
+## 1.5.0
+
+- Deploy and manage GOST over SSH on an Ubuntu server you manage. Assign its HTTPS proxy to individual apps.
+- macOS 的 GOST 维护操作显示执行结果和版本信息。管理弹窗随内容撑开，菜单栏恢复紧凑尺寸，服务器规格优先显示固件报告的内存容量。
+
+## 1.4.4 — 2026-11-26
+
+- Check official stable releases for ChatGPT, Antigravity App and Antigravity IDE and open the corresponding official update channel.
+- 应用检测到适用新版时显示版本徽标。检查失败时保持静默，启动器自身更新仍由底部版本入口处理。
+
 ## 1.4.3 — 2026-11-09
 
 - Refresh the latest stable GitHub release when the update badge is clicked, then open its validated platform/architecture installer instead of the URL cached at startup.

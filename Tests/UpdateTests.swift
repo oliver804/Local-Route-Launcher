@@ -53,6 +53,60 @@ enum UpdateTests {
         for badURL in ["https://example.com/setup.dmg", expectedDownload + "?redirect=elsewhere", expectedDownload.replacingOccurrences(of: "v1.4.1/", with: "v1.3.0/")] {
             check(try ReleaseUpdate.parse(installer("v1.4.1", url: badURL), current: "1.4.0").availableDownload == nil, "Reject mismatched installer")
         }
+        let hub = "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.35.2-123/darwin-arm/Antigravity.dmg"
+        let ide = "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.8.0-456/darwin-arm/Antigravity%20IDE.dmg"
+        let google = #"<a href=""# + hub + #"">App</a><a href=""# + ide + #"">IDE</a>"#
+        check(TargetReleases.googleVersion(google, kind: .antigravity, platform: "darwin-arm") == "2.35.2", "Select App installer")
+        check(TargetReleases.googleVersion(google, kind: .antigravityIDE, platform: "darwin-arm") == "2.8.0", "Select standalone IDE installer")
+        check(TargetReleases.googleVersion(google, kind: .antigravity, platform: "darwin-x64") == nil, "No badge for another architecture")
+        check(TargetReleases.googleVersion(google + google.replacingOccurrences(of: "2.35.2", with: "3.0.0"), kind: .antigravity, platform: "darwin-arm") == nil, "Ambiguous official downloads stay quiet")
+        let appcast = """
+        <item><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+        <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+        <sparkle:shortVersionString>26.1120.50957</sparkle:shortVersionString>
+        <enclosure url="https://persistent.oaistatic.com/codex-app-prod/ChatGPT-darwin-arm64-26.1120.50957.zip" />
+        </item>
+        """
+        let supportedOS = OperatingSystemVersion(majorVersion: 13, minorVersion: 0, patchVersion: 0)
+        check(TargetReleases.chatGPTVersion(appcast, architecture: "arm64", system: supportedOS) == "26.1120.50957", "Match ChatGPT stable platform")
+        check(TargetReleases.chatGPTVersion(appcast, architecture: "x86_64", system: supportedOS) == nil, "Reject mismatched appcast hardware")
+        check(TargetReleases.chatGPTVersion(appcast.replacingOccurrences(of: "13.0", with: "14.0"), architecture: "arm64", system: supportedOS) == nil, "Respect appcast minimum OS")
+        check(TargetReleases.chatGPTVersion(appcast.replacingOccurrences(of: "<item>", with: "<item><sparkle:channel>beta</sparkle:channel>"), architecture: "arm64", system: supportedOS) == nil, "Exclude beta appcast items")
+        let googlePlatform = ReleaseUpdate.MacArchitecture.current == .arm64 ? "darwin-arm" : "darwin-x64"
+        let scopedGoogle = google.replacingOccurrences(of: "darwin-arm", with: googlePlatform)
+        let nativeUpdates = await TargetReleases.check([.gemini, .muse]) { _ in fatalError("Unrelated update feed") }
+        check(nativeUpdates.isEmpty, "Native clients have no verified feed")
+        let singleApp = await TargetReleases.check([.antigravity]) { url in
+            precondition(url == TargetReleases.google, "Launching Antigravity must not query OpenAI")
+            return scopedGoogle
+        }
+        check(singleApp == [.antigravity: "2.35.2"], "Ignore unrelated apps even on a shared feed")
+        _ = await TargetReleases.check([.chatgpt]) { url in
+            precondition(url == TargetReleases.openAI, "Launching ChatGPT must not query Google")
+            return nil
+        }
+
+        let bundle = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app")
+        let contents = bundle.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: bundle) }
+        let plist = contents.appendingPathComponent("Info.plist")
+        for version in ["26.1120.50956", "26.1120.50957"] {
+            let data = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version], format: .binary, options: 0)
+            try data.write(to: plist, options: .atomic)
+            check(TargetApplication.installedVersion(at: bundle) == version, "Read the installed version again after in-place update")
+        }
+
+        var clock = Calendar(identifier: .gregorian)
+        clock.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            clock.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
+        }
+        check(!UpdateSchedule.isDue(at: at(26, 12, 59), after: at(26, 7), calendar: clock), "Do not check before the interval")
+        check(UpdateSchedule.isDue(at: at(26, 13), after: at(26, 7), calendar: clock), "Check when the interval elapses")
+        check(!UpdateSchedule.isDue(at: at(26, 22), after: at(26, 16), calendar: clock), "Exclude the closing boundary")
+        check(!UpdateSchedule.isDue(at: at(27, 6, 59), after: at(26, 19), calendar: clock), "Stay idle before the window")
+        check(UpdateSchedule.isDue(at: at(27, 7), after: at(26, 19), calendar: clock), "Check overdue updates at the opening boundary")
         let domain = "local.route.update-tests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }

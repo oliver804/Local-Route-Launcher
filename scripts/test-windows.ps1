@@ -30,11 +30,15 @@ function Run-App([string]$exe, [string]$arguments, [int]$seconds = 90) {
     if (!$process.WaitForExit($seconds * 1000)) { $process.Kill(); throw "Test-owned process timed out: $exe" }
     if ($process.ExitCode -ne 0) { Get-ChildItem $results -Filter '*.txt' | Get-Content; throw "Process failed: $($process.ExitCode)" }
 }
+if (Get-Service -Name LocalRouteLauncherRouting -ErrorAction SilentlyContinue) {
+    throw 'Run installer smoke tests on a clean machine without an existing routing service.'
+}
 $installer = Join-Path $root "dist/$version/Local-Route-Launcher-$version-windows-x64-setup.exe"
 $install = Join-Path $build 'installed app with spaces'
 Run-App $installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$install`"" 180
 $exe = Join-Path $install 'LocalRouteLauncher.exe'
 if (!(Test-Path $exe)) { throw 'Installer did not create the app' }
+if (!(Test-Path (Join-Path $install 'RoutingServiceSetup.exe'))) { throw 'Missing routing service installer' }
 # Test the installed self-contained executable, not dotnet run.
 Run-App $exe "--integration-test `"$(Join-Path $fixture 'ChatGPT.exe')`" `"$(Join-Path $results 'integration.txt')`""
 # Build distinct test-owned executables to exercise exact App / IDE selection.

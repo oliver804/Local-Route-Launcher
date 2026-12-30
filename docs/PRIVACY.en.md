@@ -8,9 +8,19 @@ The interface language, proxy host, port, and selected application path are stor
 
 ## Network requests
 
-Before launch or when a user requests a check, the launcher sends a HEAD request to `https://chatgpt.com/` through the configured proxy to verify CONNECT and TLS. It sends no ChatGPT account credentials. The website still receives ordinary request information such as the proxy's exit IP address.
+Before launch or when a user requests a check, the launcher sends a HEAD request to the selected app’s service through the configured proxy to verify CONNECT and TLS. It sends no ChatGPT account credentials. The website still receives ordinary request information such as the proxy's exit IP address.
 
 ChatGPT and the proxy service handle their own data. The launcher has no telemetry, analytics SDK, automatic upload, download, or installation service.
+
+## Gemini and Muse
+
+On Mac, the bundled ProxyBridge network extension matches connections by app and can see connection metadata. App-originated UDP 53 queries go to Google Public DNS over HTTPS via the assigned proxy. Global DNS proxying and traffic logging are disabled. Unmatched processes, system requests or an extension failure may allow direct connections.
+
+## Remote proxy
+
+The local configuration stores the server address, SSH username, verified host fingerprint, proxy endpoint and app assignments. On macOS, after successful SSH key authentication, the launcher records the login method and any local key file path for future maintenance. Selecting **Remember password** saves the SSH password to Keychain after successful deployment. Uninstalling the proxy removes the corresponding Keychain entry after the server confirms removal. Unsaved SSH passwords, private key passphrases and sudo passwords are used during the current operation. The launcher connects by SSH only to the server you select for setup or maintenance. During deployment, the server contacts its package repositories, GitHub and Let's Encrypt for dependencies, GOST and a certificate. Those services receive ordinary network request and certificate identifier information.
+
+On macOS, a server status read stores the observed GOST version, operating system, CPU and memory specs locally. The GOST update check fetches public GitHub release information from this computer without including the server address or SSH credentials.
 
 ## Diagnostics
 
@@ -26,7 +36,9 @@ The historical preferences domain is retained across the 1.1.0 rename so existin
 
 ## Windows settings and checks
 
-Windows stores language, theme, host, port and selected executable in `%LOCALAPPDATA%\LocalRouteLauncher\settings.json`. Uninstall preserves this file; you may delete it separately. Launch only passes child-process settings; the proxy HEAD request occurs when you choose Check connection. Discovery queries current-user installed packages. Process inspection reads the Windows process list locally and filters reports to the selected app and descendants. TCP inspection uses the system API, without capturing traffic contents or uploading reports. Account data, cookies and chats are not read. System proxy, DNS and network registry settings are not changed.
+Windows stores language, theme, host, port and selected executable in `%LOCALAPPDATA%\LocalRouteLauncher\settings.json`. Uninstall preserves this file; you may delete it separately. The launcher sends a proxy HEAD request before launch or when you choose Check connection and passes proxy settings to the target process. Discovery queries current-user installed packages. Process inspection reads the Windows process list locally and filters reports to the selected app and descendants. TCP inspection uses the system API, without capturing traffic contents or uploading reports. Account data, cookies and chats are not read. System proxy, DNS and network registry settings are not changed.
+
+On Windows, Gemini and Muse share an on-demand local routing service. Installation requires administrator approval. The service uses WinDivert to process network packets and matches rules by account, session and application path. Routing can involve destination addresses, ports and DNS names. The service stops when the last routed app exits. You can remove it from the tray menu.
 
 ## Website analytics
 

@@ -40,3 +40,26 @@ Name: "{autodesktop}\Local Route Launcher"; Filename: "{app}\LocalRouteLauncher.
 [Run]
 Filename: "{app}\LocalRouteLauncher.exe"; Description: "Open Local Route Launcher"; Flags: nowait postinstall skipifsilent
 ; Settings intentionally remain in LocalAppData\LocalRouteLauncher after uninstall.
+
+[Code]
+function InitializeUninstall(): Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  if not RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\LocalRouteLauncherRouting') then Exit;
+  Result := False;
+  if UninstallSilent then Exit;
+  if CheckForMutexes('Local\LocalRouteLauncher') then begin
+    MsgBox('Stop Gemini and Muse and exit Local Route Launcher before uninstalling.', mbInformation, MB_OK);
+    Exit;
+  end;
+  if MsgBox('Remove the shared Gemini and Muse routing service before uninstalling? This requires administrator approval.',
+            mbConfirmation, MB_YESNO) <> IDYES then Exit;
+  if ShellExec('runas', ExpandConstant('{app}\RoutingServiceSetup.exe'), '--remove',
+               ExpandConstant('{sys}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then begin
+    Result := (Code = 0) or (Code = 1060) or (Code = 3010);
+    if Code = 3010 then MsgBox('Restart Windows to finish removing service files.', mbInformation, MB_OK);
+  end;
+  if not Result then MsgBox('Could not remove the routing service. Uninstall cancelled.', mbError, MB_OK);
+end;

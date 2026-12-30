@@ -48,13 +48,17 @@ public sealed partial class MainWindow
         return new Viewbox { Width = 17, Height = 17, Child = canvas };
     }
     private bool UpdateAvailable => !updateChecking && updateRelease?.AvailableDownload != null;
-    private Button UpdateButton()
+    private FrameworkElement UpdateGlyph()
     {
-        var label = new StackPanel { Orientation = Orientation.Horizontal };
         var glyph = new Canvas { Width = 24, Height = 24 };
         glyph.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M12 16V8 M8 12l4-4 4 4 M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12"),
             Stroke = accent, StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
-        label.Children.Add(new Viewbox { Width = 12, Height = 12, Child = glyph, Margin = new Thickness(0, 0, 4, 0) });
+        return new Viewbox { Width = 12, Height = 12, Child = glyph, Margin = new Thickness(0, 0, 4, 0) };
+    }
+    private Button UpdateButton()
+    {
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        label.Children.Add(UpdateGlyph());
         label.Children.Add(new TextBlock { Text = T("UpdateAvailable") });
         var button = new Button { Style = roundedButtonStyle, Content = label, ToolTip = T("UpdateAvailable"), Foreground = accent, Background = field, BorderThickness = new Thickness(0),
             FontSize = 10, Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(6, 0, 0, 0), Visibility = UpdateAvailable ? Visibility.Visible : Visibility.Collapsed };
@@ -137,27 +141,44 @@ public sealed partial class MainWindow
         if (trayWindow == null) return;
         trayWindow.Background = background; trayWindow.Foreground = ink; trayWindow.FlowDirection = FlowDirection;
         var body = new StackPanel { Margin = new Thickness(20, 18, 20, 14) };
-        var header = new DockPanel(); var tools = Toolbar(); DockPanel.SetDock(tools, Dock.Right); header.Children.Add(tools);
-        var brand = new StackPanel { Orientation = Orientation.Horizontal };
-        brand.Children.Add(new Image { Source = Icon, Width = 30, Height = 30, Margin = new Thickness(0, 0, 8, 0) });
-        brand.Children.Add(Text("Local Route\nLauncher", 12, true)); header.Children.Add(brand); body.Children.Add(header);
-        foreach (var target in TargetApp.All) {
-            body.Children.Add(new Separator { Margin = new Thickness(0, 14, 0, 12), Background = muted });
-            var row = new DockPanel(); var right = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right }; DockPanel.SetDock(right, Dock.Right); row.Children.Add(right);
-            right.Children.Add(Text(T(Running(target.Id) ? "Running" : "NotRunning"), 11, false, Running(target.Id) ? accent : muted));
-            var action = AuxiliaryButton(Strings.Get(Running(target.Id) ? "Stop" : "Launch", settings.ResolvedLanguage).Replace("ChatGPT", target.Name), async () => {
-                if (busy) return; var wasRunning = Running(target.Id); SelectApp(target.Id);
-                await Work(async () => { if (wasRunning) { RequireApp(); await WindowsPlatform.Stop(settings.ApplicationPath); } else await LaunchCurrent(); }, wasRunning ? "Stopped" : "Launched");
+        var tools = Toolbar();
+        var brand = RemoteActions(new Image { Source = Icon, Width = 35, Height = 35 }, RemoteText("Local Route\nLauncher", 14, bold: true));
+        AddSpaced(body, RemoteBetween(brand, tools), 0);
+        foreach (var target in TargetApp.All)
+        {
+            bool running = Running(target.Id);
+            var left = new StackPanel();
+            var name = new WrapPanel();
+            name.Children.Add(RemoteText(target.Name, 13, bold: true));
+            if (TargetUpdate(target) is string available) name.Children.Add(TargetUpdateButton(target, available, compact: true));
+            left.Children.Add(name);
+            left.Children.Add(RemoteText(Route(target.Id, Profile(target.Id)), 10, accent, bold: true, mono: true));
+            var action = RemoteButton(running ? Rc("停止", "Stop") : Rc("启动", "Start"), async () =>
+            {
+                if (busy) return;
+                var wasRunning = Running(target.Id);
+                SelectApp(target.Id);
+                await Work(async () =>
+                {
+                    if (wasRunning) { RequireApp(); await WindowsPlatform.Stop(settings.ApplicationPath); }
+                    else await LaunchCurrent();
+                }, wasRunning ? "Stopped" : "Launched");
                 RefreshAuxiliaryWindows();
-            }); action.IsEnabled = !busy; action.MaxWidth = 180; right.Children.Add(action);
-            var left = new StackPanel(); left.Children.Add(Text(target.Name, 13, true));
-            var endpoint = Text(Route(target.Id, Profile(target.Id)), 11, false, muted); endpoint.FlowDirection = FlowDirection.LeftToRight; left.Children.Add(endpoint); row.Children.Add(left); body.Children.Add(row);
+            }, running ? DialogButtonKind.Secondary : DialogButtonKind.Primary);
+            action.IsEnabled = !busy && (running || RouteEndpoint(target.Id, Profile(target.Id)) != null);
+            var runningText = RemoteText(T(running ? "Running" : "NotRunning"), 11, remoteFaint);
+            var row = new Border
+            {
+                Padding = new Thickness(0, 8, 0, 8), BorderBrush = remoteLine,
+                BorderThickness = new Thickness(0, target.Id == TargetApp.All.First().Id ? 0 : 1, 0, 0),
+                Child = RemoteBetween(left, RemoteActions(runningText, action))
+            };
+            body.Children.Add(row);
         }
-        body.Children.Add(new Separator { Margin = new Thickness(0, 12, 0, 12) });
-        var footer = new WrapPanel(); footer.Children.Add(Text("v" + Program.Version, 10, false, muted)); footer.Children.Add(UpdateButton());
-        footer.Children.Add(AuxiliaryButton(T("Show"), () => { trayWindow.Hide(); Reveal(); }));
-        footer.Children.Add(AuxiliaryButton(T("Quit"), () => { if (!busy) Quit(); })); body.Children.Add(footer);
-        if (notice != "Ready") body.Children.Add(Text(T(notice), 11, false, muted));
-        trayWindow.Content = new Border { BorderBrush = muted, BorderThickness = new Thickness(1), Child = body };
+        body.Children.Add(new Border { Height = 1, Background = remoteLine });
+        AddSpaced(body, RemoteBetween(RemoteActions(RemoteText("v" + Program.Version, 10, remoteFaint), UpdateButton()), RemoteActions(
+            RemoteButton(T("Show"), () => { trayWindow.Hide(); Reveal(); }),
+            RemoteButton(T("Quit"), () => { if (!busy) Quit(); }))), 11);
+        trayWindow.Content = new Border { BorderBrush = remoteLine, BorderThickness = new Thickness(1), Child = body };
     }
 }

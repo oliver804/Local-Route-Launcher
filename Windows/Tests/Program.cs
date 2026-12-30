@@ -4,6 +4,19 @@ using System.Net;
 int assertions = 0;
 void Check(bool ok, string message) { assertions++; if (!ok) throw new Exception(message); }
 void Reject(Action action, string message) { try { action(); } catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException or InvalidDataException) { assertions++; return; } throw new Exception(message); }
+var relaySecret = new string('B', 48);
+var routePath = @"D:\工具\Google Gemini.EXE";
+var ruleMessage = RouteMessage.Add("gemini", routePath, 0xAB34, relaySecret);
+Check(ruleMessage.SequenceEqual(new byte[] { 1, 1, 0x34, 0xAB }.Concat(System.Text.Encoding.UTF8.GetBytes(relaySecret + routePath))), "Service protocol and unicode path");
+Check(RouteMessage.Add("muse", @"C:\Meta Muse.exe", 1024, relaySecret)[1] == 2, "Muse route slot");
+Check(RouteMessage.Remove("muse").SequenceEqual(new byte[] { 1, 2 }) && RouteMessage.Remove("gemini").SequenceEqual(new byte[] { 1, 1 }), "Remove one route");
+Reject(() => RouteMessage.Remove("chatgpt"), "Unknown slot");
+Reject(() => RouteMessage.Add("muse", routePath, 1024, relaySecret), "Wrong app");
+Reject(() => RouteMessage.Add("gemini", routePath, 443, relaySecret), "Reserved relay port");
+Reject(() => RouteMessage.Add("gemini", routePath, 65536, relaySecret), "Out of range relay port");
+Reject(() => RouteMessage.Add("gemini", routePath, 1024, new string('G', 48)), "Bad relay credential");
+foreach (var invalidPath in new[] { @"\\host\Gemini.exe", @"C:\x;y\Gemini.exe", @"C:\*\Gemini.exe", "Gemini.exe", @"C:\" + new string('界', 400) + @"\Gemini.exe" })
+    Reject(() => RouteMessage.Add("gemini", invalidPath, 7890, relaySecret), "Unexpected routing path");
 string ReleaseJson(string tag, bool draft = false, bool prerelease = false, string? url = null) => System.Text.Json.JsonSerializer.Serialize(new { tag_name = tag, draft, prerelease, html_url = url ?? ReleaseUpdate.Repository + "/releases/tag/" + tag });
 Check(ReleaseUpdate.Parse(ReleaseJson("v1.10.0"), "1.9.9").IsNewer, "Numeric version ordering");
 Check(!ReleaseUpdate.Parse(ReleaseJson("v1.4.0"), "1.4.0").IsNewer, "Equal version");
@@ -25,9 +38,36 @@ Check(ReleaseUpdate.Parse(InstallerJson("v1.3.0"), "1.4.0").AvailableDownload ==
 Check(ReleaseUpdate.Parse(InstallerJson("v1.4.1", name: "Local-Route-Launcher-1.4.1-arm64.dmg"), "1.4.0").AvailableDownload == null, "Reject other platform");
 foreach (var badUrl in new[] { "https://example.com/setup.exe", expectedDownload + "?redirect=elsewhere", expectedDownload.Replace("v1.4.1/", "v1.3.0/") })
     Check(ReleaseUpdate.Parse(InstallerJson("v1.4.1", download: badUrl), "1.4.0").AvailableDownload == null, "Reject mismatched installer");
+DateTimeOffset At(int day, int hour, int minute = 0) => new(2026, 11, day, hour, minute, 0, TimeSpan.FromHours(8));
+Check(!UpdateSchedule.IsDue(At(26, 12, 59), At(26, 7)), "Do not check before the interval");
+Check(UpdateSchedule.IsDue(At(26, 13), At(26, 7)), "Check when the interval elapses");
+Check(!UpdateSchedule.IsDue(At(26, 22), At(26, 16)), "Exclude the closing boundary");
+Check(!UpdateSchedule.IsDue(At(27, 6, 59), At(26, 19)), "Stay idle before the window");
+Check(UpdateSchedule.IsDue(At(27, 7), At(26, 19)), "Check overdue updates at the opening boundary");
 Check(new Settings().CheckUpdatesAtStartup, "Startup check default");
 var endpoint = new ProxyEndpoint(" 127.0.0.1 ", " 7890 ");
 Check(endpoint.Url == "http://127.0.0.1:7890", "IPv4 normalization");
+var secure = new ProxyEndpoint("proxy.example.com", "443", secure: true);
+Check(secure.Url == "https://proxy.example.com:443" && secure.Arguments[0] == "--proxy-server=https://proxy.example.com:443",
+    "TLS proxy scheme reaches Chromium");
+Check(secure.Environment["HTTPS_PROXY"] == secure.Url, "TLS proxy scheme reaches inherited environment");
+Check(RemoteServer.DefaultProxyPort == "7890", "Default GOST port");
+var remote = RemoteServer.Create(Guid.NewGuid(), "Example", "ssh.example.com", "22", "ubuntu",
+    "SHA256:" + new string('a', 43), "proxy.example.com", "443", "192.168.50.24", "1080", false);
+Check(remote.Endpoint == secure && remote.Allow == "192.168.50.24/32", "Normalize remote allowlist and TLS endpoint");
+var importedEvents = new[] { "managed", "version:3.3.3", "import:proxy.example.com|443|192.168.50.24/32|1080|domain" };
+var sshInfo = (remote.Host, remote.SshPort, remote.User);
+var imported = RemoteServer.Import(remote.Name, sshInfo, remote.Fingerprint, importedEvents);
+Check(imported.Endpoint == remote.Endpoint && imported.Allow == remote.Allow && imported.SocksPort == remote.SocksPort &&
+    imported.Version == "3.3.3", "Import an existing managed deployment");
+Reject(() => RemoteServer.Import(remote.Name, sshInfo, remote.Fingerprint, [.. importedEvents, "pending"]), "Pending installation imported");
+Reject(() => RemoteServer.Import(remote.Name, sshInfo, remote.Fingerprint, [.. importedEvents, "import:bad"]), "Ambiguous import accepted");
+var pickedRemote = new Settings { RemoteProxyId = remote.Id, RemoteServers = [remote] };
+Check(pickedRemote.Select("antigravity").RemoteProxyId == null &&
+    pickedRemote.Select("antigravity").Select("chatgpt").RemoteProxyId == remote.Id, "Each profile retains its own remote source");
+Reject(() => RemoteServer.AllowedSource("0.0.0.0/0"), "Reject an unrestricted source CIDR");
+Reject(() => RemoteServer.AllowedSource("192.168.50.24/32;exit"), "Reject malformed CIDR");
+Reject(() => (remote with { SocksPort = 443 }).Validate(), "Reject overlapping proxy ports");
 Check(new ProxyEndpoint("[::1]", "1").Url == "http://[::1]:1", "IPv6 brackets");
 Check(new ProxyEndpoint("LOCALHOST", "65535").Host == "localhost", "Case normalization");
 foreach (var host in new[] { "", "https://example.com", "user:pass@host", "a/b", "a b", "a\n--no-proxy-server", "a&b", "-host", "a..b", "::1%3" }) Reject(() => new ProxyEndpoint(host, "7890"), "Accepted malformed host");
@@ -49,6 +89,24 @@ Check(AppLanguages.Resolve("zh-Hant-CN") == "zh-TW", "Explicit Traditional scrip
 Check(AppLanguages.Resolve("zh_Hans_TW") == "zh-CN", "Underscore locale identifiers");
 Check(AppLanguages.Resolve("fa-IR") == "fa" && AppLanguages.Resolve("ar-SA") == "ar", "RTL system languages");
 Check(AppLanguages.IsRightToLeft("fa") && AppLanguages.IsRightToLeft("ar") && !AppLanguages.IsRightToLeft("en"), "RTL directions");
+Check(TargetApp.All.Length == 5 && TargetApp.Get("muse").Native && TargetApp.Get("gemini").Native, "Five independent apps");
+Check(!TargetApp.Get("gemini").AcceptsFile("Muse.exe") && !TargetApp.Get("muse").AcceptsFile("other.exe"), "Native targets are scoped");
+var migrated = pickedRemote.MigrateProxies();
+Check(migrated.ManualProxies!.Count == 1 && migrated.EffectiveId("chatgpt") == remote.Id, "Legacy remote preserved, duplicate HTTP proxies merged");
+var localId = migrated.ManualProxies.Single().Id;
+var library = migrated.Assign("gemini", remote.Id).Assign("muse", localId);
+Check(library.Resolve(library.Profile("gemini").RemoteProxyId) == secure && library.Resolve(library.Profile("muse").RemoteProxyId) == endpoint,
+    "Gemini and Muse can use independent proxies");
+var changed = library.PutManual(localId, "Local", new ProxyEndpoint("localhost", "8888"));
+Check(changed.Resolve(changed.Profile("muse").RemoteProxyId).Port == 8888 && changed.EffectiveId("gemini") == remote.Id,
+    "Edit a shared entry without switching another app");
+Reject(() => changed.PutManual(Guid.NewGuid(), "duplicate", secure), "Managed endpoint duplicated");
+Reject(() => changed.Resolve(Guid.NewGuid()), "Missing proxy silently fell back");
+var follow = library.Assign("muse", null) with { DefaultProxyId = localId };
+Check(follow.EffectiveId("muse") == localId && follow.EffectiveId("gemini") == remote.Id, "Only followers switch defaults");
+var deleted = follow.Forget(localId) with { DefaultProxyId = remote.Id };
+Reject(() => deleted.Resolve(deleted.Profile("muse").RemoteProxyId), "Removing proxy rerouted followers");
+Check(deleted.MigrateProxies().ManualProxies!.Count == 0, "Removed proxies return on migration");
 var folder = Path.Combine(Path.GetTempPath(), "lrl-core-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
 try
 {
@@ -78,8 +136,12 @@ try
     Check(loaded.Language == "system" && AppLanguages.Codes.Contains(loaded.ResolvedLanguage), "System language resolves to supported language");
     Check(TargetApp.Get("antigravityIDE").ProbeUrl != TargetApp.Get("chatgpt").ProbeUrl, "Independent probe targets");
     Reject(() => back.Select("unknown"), "Unknown target accepted");
+    library.Save(file);
+    var restored = Settings.Load(file).MigrateProxies();
+    Check(restored.EffectiveId("gemini") == remote.Id && restored.EffectiveId("muse") == localId, "Library selection persisted");
     File.WriteAllText(file, "{\"Profiles\":{\"antigravity\":{\"Port\":\"0\"}}}"); Reject(() => Settings.Load(file), "Invalid profile accepted");
     Check(Directory.GetFiles(folder).Length == 1, "Temporary settings leaked");
 }
 finally { Directory.Delete(folder, true); }
+await RelayTests.Run();
 Console.WriteLine($"PASS: {assertions} core assertions.");

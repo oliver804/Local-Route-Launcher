@@ -2,7 +2,6 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 require_macos
-
 # Only this generated output is replaced; never package an old bundle with stale resources.
 python3 - "$APP_PATH" <<'PY'
 from pathlib import Path
@@ -15,8 +14,8 @@ if app.exists():
 (app / 'Contents/MacOS').mkdir(parents=True)
 (app / 'Contents/Resources').mkdir()
 PY
-swiftc "${SWIFT_FLAGS[@]}" -O -parse-as-library -module-name LocalRouteLauncher \
-  "${APP_SOURCES[@]}" -framework SwiftUI -framework AppKit \
+swiftc "${SWIFT_FLAGS[@]}" -Osize -whole-module-optimization -parse-as-library -module-name LocalRouteLauncher \
+  "${RELEASE_FLAGS[@]}" "${RELEASE_SOURCES[@]}" -framework SwiftUI -framework AppKit \
   -o "$APP_PATH/Contents/MacOS/LocalRouteLauncher"
 python3 - "$APP_PATH" "$PROJECT_VERSION" <<'PY'
 from pathlib import Path
@@ -26,7 +25,7 @@ info = plistlib.loads(Path('Resources/Info.plist').read_bytes())
 info.update(CFBundleShortVersionString=version, CFBundleVersion=version)
 (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info, sort_keys=False))
 PY
-cp Resources/Credits.html LICENSE THIRD_PARTY_NOTICES.md "$APP_PATH/Contents/Resources/"
+cp Resources/gost-deploy.sh Resources/Credits.html LICENSE THIRD_PARTY_NOTICES.md "$APP_PATH/Contents/Resources/"
 ICON_FILE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP_PATH/Contents/Info.plist")"
 if [[ -n "${PREBUILT_ICON_PATH:-}" ]]; then
   # CI renders this architecture-independent artwork once on its GPU-capable
@@ -37,7 +36,9 @@ else
   bash scripts/build-icon.sh "$APP_PATH/Contents/Resources/$ICON_FILE"
 fi
 strip -S "$APP_PATH/Contents/MacOS/LocalRouteLauncher"
-codesign --force --sign - --timestamp=none "$APP_PATH"
+python3 scripts/privacy-check.py --bundle "$APP_PATH"
+bash scripts/embed-proxybridge.sh
+codesign --force --sign - --timestamp=none --options runtime "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
 python3 scripts/privacy-check.py --bundle "$APP_PATH"
 test "$(lipo -archs "$APP_PATH/Contents/MacOS/LocalRouteLauncher")" = "$MACOS_ARCH"

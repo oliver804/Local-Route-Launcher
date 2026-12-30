@@ -9,11 +9,15 @@ struct LauncherError: LocalizedError {
     func localized(in language: AppLanguage) -> String { L10n.text(message, language: language, arguments: arguments) }
 }
 
+enum ProxyScheme: String, Codable { case http, https }
+
 struct ProxyEndpoint: Equatable, Codable {
     let host: String
     let port: Int
+    private let proxyScheme: ProxyScheme?
+    var scheme: ProxyScheme { proxyScheme ?? .http }
 
-    init(host input: String, port inputPort: String) throws {
+    init(host input: String, port inputPort: String, scheme: ProxyScheme = .http) throws {
         var host = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
         guard !host.isEmpty else { throw LauncherError("请填写代理地址，例如 127.0.0.1。") }
@@ -32,10 +36,12 @@ struct ProxyEndpoint: Equatable, Codable {
         }
         self.host = host.lowercased()
         self.port = port
+        proxyScheme = scheme == .http ? nil : scheme
     }
 
     var authority: String { "\(host.contains(":") ? "[\(host)]" : host):\(port)" }
-    var url: String { "http://\(authority)" }
+    var url: String { "\(scheme.rawValue)://\(authority)" }
+    var displayAddress: String { scheme == .http ? authority : url }
     var launchArguments: [String] {
         ["--proxy-server=\(url)", "--proxy-bypass-list=localhost;127.0.0.1;[::1]", "--disable-quic"]
     }
@@ -45,6 +51,28 @@ struct ProxyEndpoint: Equatable, Codable {
          "NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1",
          "NODE_USE_ENV_PROXY": "1"]
     }
+    func resolvedAuthorities() -> Set<String> {
+        guard scheme == .https else { return [] }
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        var addresses: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &addresses) == 0, let addresses else { return [] }
+        defer { freeaddrinfo(addresses) }
+        var result: Set<String> = []
+        var current: UnsafeMutablePointer<addrinfo>? = addresses
+        while let entry = current {
+            let info = entry.pointee
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(info.ai_addr, info.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 {
+                let address = String(cString: buffer)
+                if let endpoint = try? ProxyEndpoint(host: address, port: String(port), scheme: scheme) { result.insert(endpoint.authority) }
+            }
+            current = info.ai_next
+        }
+        return result
+    }
+
     func matches(remote: String) -> Bool {
         let candidates = host == "localhost" ? ["127.0.0.1:\(port)", "[::1]:\(port)"] : [authority]
         return candidates.contains(remote)
@@ -58,19 +86,45 @@ struct CommandResult {
 
 enum Commands {
     // Never interpolate user input into a shell command. All arguments are passed separately.
-    static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 10) throws -> CommandResult {
+    static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 10,
+                    environment: [String: String]? = nil, input: Data? = nil,
+                    onStart: ((pid_t) -> Void)? = nil, onLine: ((String) -> Void)? = nil) throws -> CommandResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        process.environment = environment
+        let stdin = Pipe()
+        if input != nil { _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) }
+        process.standardInput = input == nil ? FileHandle.nullDevice : stdin
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
         try process.run()
+        onStart?(process.processIdentifier)
         let watchdog = DispatchWorkItem {
             if process.isRunning { process.terminate() }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        if let input {
+            DispatchQueue.global().async {
+                try? stdin.fileHandleForWriting.write(contentsOf: input)
+                try? stdin.fileHandleForWriting.close()
+            }
+        }
+        let output = pipe.fileHandleForReading
+        let data: Data
+        if let onLine {
+            var received = Data(), line = Data()
+            while let chunk = try? output.read(upToCount: 4096), !chunk.isEmpty {
+                received.append(chunk)
+                for byte in chunk {
+                    if byte == 10 { onLine(String(decoding: line, as: UTF8.self)); line.removeAll(keepingCapacity: true) }
+                    else { line.append(byte) }
+                }
+            }
+            if !line.isEmpty { onLine(String(decoding: line, as: UTF8.self)) }
+            data = received
+        } else { data = output.readDataToEndOfFile() }
         process.waitUntilExit()
         watchdog.cancel()
         return CommandResult(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
@@ -78,18 +132,39 @@ enum Commands {
 }
 
 enum ApplicationKind: String, CaseIterable, Identifiable, Codable {
-    case chatgpt, antigravity, antigravityIDE
+    case chatgpt, antigravity, antigravityIDE, gemini, muse
     var id: String { rawValue }
     var name: String {
-        switch self { case .chatgpt: "ChatGPT"; case .antigravity: "Antigravity App"; case .antigravityIDE: "Antigravity IDE" }
+        switch self { case .chatgpt: "ChatGPT"; case .antigravity: "Antigravity App"; case .antigravityIDE: "Antigravity IDE"; case .gemini: "Gemini"; case .muse: "Muse" }
     }
-    var bundleName: String {
-        switch self { case .chatgpt: "ChatGPT"; case .antigravity: "Antigravity"; case .antigravityIDE: "Antigravity IDE" }
-    }
+    var bundleName: String { self == .antigravity ? "Antigravity" : name }
     var defaultPath: String { "/Applications/\(bundleName).app" }
-    var probeURL: String { self == .chatgpt ? "https://chatgpt.com/" : "https://antigravity.google/" }
+    var isNative: Bool { self == .gemini || self == .muse }
+    var probeHost: String {
+        switch self {
+        case .chatgpt: "chatgpt.com"
+        case .antigravity, .antigravityIDE: "antigravity.google"
+        case .gemini: "gemini.google.com"
+        case .muse: "ai.meta.com"
+        }
+    }
+    var probeURL: String { "https://\(probeHost)/" + (self == .muse ? "muse/" : "") }
     var symbol: String {
-        switch self { case .chatgpt: "bubble.left.and.bubble.right"; case .antigravity: "sparkles"; case .antigravityIDE: "chevron.left.forwardslash.chevron.right" }
+        switch self {
+        case .chatgpt: "bubble.left.and.bubble.right"
+        case .antigravity: "sparkles"
+        case .antigravityIDE: "chevron.left.forwardslash.chevron.right"
+        case .gemini: "sparkle"
+        case .muse: "waveform"
+        }
+    }
+    func launchEnvironment(_ endpoint: ProxyEndpoint) throws -> [String: String] {
+        guard !isNative || endpoint.scheme == .http else { throw LauncherError("请检查代理设置") }
+        switch self {
+        case .gemini: return endpoint.environment.filter { $0.key != "NODE_USE_ENV_PROXY" }
+        case .muse: return ["LAB_PROXY": "1", "LAB_PROXY_HOST": endpoint.host, "LAB_PROXY_PORT": String(endpoint.port)]
+        default: return endpoint.environment
+        }
     }
     func accepts(identifier: String) -> Bool {
         switch self {
@@ -98,6 +173,8 @@ enum ApplicationKind: String, CaseIterable, Identifiable, Codable {
             if identifier == "local.chatgpt-proxy-launcher.fixture" { return true }
             #endif
             return ["com.openai.chat", "com.openai.codex"].contains(identifier)
+        case .gemini: return identifier == "com.google.GeminiMacOS"
+        case .muse: return identifier == "com.meta.endo"
         case .antigravity: return identifier == "com.google.antigravity"
         case .antigravityIDE: return identifier == "com.google.antigravity-ide"
         }
@@ -123,18 +200,27 @@ struct TargetApplication {
         let info = bundle.infoDictionary ?? [:]
         let electron = info["ElectronAsarIntegrity"] != nil || info["ChromiumBaseVersion"] != nil ||
             FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
-        guard electron else {
-            throw LauncherError("所选应用不是可识别的 Electron 版本。本工具不能给旧版原生 ChatGPT 强制设置代理。")
-        }
         guard let kind = ApplicationKind.allCases.first(where: { $0.accepts(identifier: identifier) }),
               expected == nil || kind == expected else {
             throw LauncherError("请选择 ChatGPT 应用。")
+        }
+        guard kind.isNative || electron else {
+            throw LauncherError("所选应用不是可识别的 Electron 版本。本工具不能给旧版原生 ChatGPT 强制设置代理。")
         }
         self.kind = kind
         self.url = url
         self.executable = executable
         self.identifier = identifier
-        self.version = info["CFBundleShortVersionString"] as? String ?? L10n.text("未知版本", language: language)
+        // Bundle metadata can remain cached when an updater replaces an app at the same path.
+        self.version = Self.installedVersion(at: url) ?? L10n.text("未知版本", language: language)
+    }
+
+    static func installedVersion(at url: URL) -> String? {
+        let plist = url.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let info = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any]
+        else { return nil }
+        return info["CFBundleShortVersionString"] as? String
     }
 }
 
@@ -202,21 +288,32 @@ struct ProxyProbe {
         let connect = codes.count == 2 ? Int(codes[0]) ?? 0 : 0
         let response = codes.count == 2 ? Int(codes[1]) ?? 0 : 0
         if result.status == 0 && connect == 200 && (200...599).contains(response) {
-            return ProxyProbe(usable: true, description: L10n.text("HTTP 代理隧道和 TLS 已连通；chatgpt.com 返回 HTTP %@。", language: language, arguments: [String(response)]).replacingOccurrences(of: "chatgpt.com", with: kind == .chatgpt ? "chatgpt.com" : "antigravity.google") + (response >= 400 ? L10n.text("网站拒绝了此探测请求，不代表账号或聊天可用。", language: language) : ""), rawResult: result)
+            return ProxyProbe(usable: true, description: L10n.text("HTTP 代理隧道和 TLS 已连通；chatgpt.com 返回 HTTP %@。", language: language, arguments: [String(response)]).replacingOccurrences(of: "chatgpt.com", with: kind.probeHost) + (response >= 400 ? L10n.text("网站拒绝了此探测请求，不代表账号或聊天可用。", language: language) : ""), rawResult: result)
         }
         if connect == 407 { return ProxyProbe(usable: false, description: L10n.text("代理要求认证。请使用无需账号密码的本地代理端口。", language: language), rawResult: result) }
         return ProxyProbe(usable: false, description: L10n.text("代理测试未通过。请确认本地代理正在运行、端口正确且服务可用。\n", language: language) + String(result.output.prefix(900)), rawResult: result)
     }
 
-    static func check(_ endpoint: ProxyEndpoint, language: AppLanguage = .current, kind: ApplicationKind = .chatgpt) -> ProxyProbe {
+    static func check(_ endpoint: ProxyEndpoint, language: AppLanguage = .current, kind: ApplicationKind = .chatgpt,
+                      onStart: ((pid_t) -> Void)? = nil) -> ProxyProbe {
         do {
             let result = try Commands.run("/usr/bin/curl", ["--disable", "--silent", "--show-error", "--head",
                 "--proxy", endpoint.url, "--noproxy", "", "--connect-timeout", "5", "--max-time", "12",
                 "--output", "/dev/null", "--write-out", "\n%{http_connect} %{http_code}\n",
-                kind.probeURL], timeout: 15)
+                kind.probeURL], timeout: 15, onStart: onStart)
             return interpret(result, language: language, kind: kind)
         } catch { return ProxyProbe(usable: false, description: L10n.error(error, language: language)) }
     }
+
+    static func checkSOCKS(_ host: String, port: Int) -> Bool {
+        guard let endpoint = try? ProxyEndpoint(host: host, port: String(port)),
+              let result = try? Commands.run("/usr/bin/curl", ["--disable", "--silent", "--head", "--noproxy", "",
+                "--socks5-hostname", endpoint.authority, "--connect-timeout", "5", "--max-time", "12",
+                "--output", "/dev/null", "--write-out", "%{http_code}", ApplicationKind.chatgpt.probeURL], timeout: 15),
+              result.status == 0, let code = Int(result.output) else { return false }
+        return (200...599).contains(code)
+    }
+
 }
 
 struct DiagnosticSnapshot {
@@ -226,8 +323,18 @@ struct DiagnosticSnapshot {
     let connections: [TCPConnection]
     let warnings: [String]
     var backendPIDs: Set<Int32> = []
+    var resolvedAuthorities: Set<String> = []
 
-    static func collect(target: TargetApplication, endpoint: ProxyEndpoint, language: AppLanguage = .current) throws -> DiagnosticSnapshot {
+    // nil for direct routes, empty when no app socket has a live TLS peer.
+    var relayRoutes: Set<String>?
+    var relayTunnels: Int?
+
+    func matches(_ connection: TCPConnection, endpoint: ProxyEndpoint) -> Bool {
+        if let relayRoutes { return configured && mainPIDs.contains(connection.pid) && relayRoutes.contains(connection.route) }
+        return endpoint.matches(remote: connection.remote) || resolvedAuthorities.contains(connection.remote)
+    }
+
+    static func collect(target: TargetApplication, endpoint: ProxyEndpoint, language: AppLanguage = .current, nativeLaunchPID: Int32? = nil) throws -> DiagnosticSnapshot {
         let ps = try Commands.run("/bin/ps", ["-axo", "pid=,ppid=,comm="])
         guard ps.status == 0 else { throw LauncherError("无法读取进程列表：%@" , arguments: [String(ps.output)]) }
         let rows = ProcessRow.parse(ps.output)
@@ -237,12 +344,14 @@ struct DiagnosticSnapshot {
         }
         var argumentLines: [String] = []
         var warnings: [String] = []
-        for pid in mainPIDs {
+        // A native launch is confirmed only for the running instance we started.
+        // Never dump process environments (which may contain credentials).
+        for pid in mainPIDs where !target.kind.isNative {
             let args = try Commands.run("/bin/ps", ["-ww", "-p", String(pid), "-o", "args="])
             if args.status == 0 { argumentLines.append(args.output.trimmingCharacters(in: .whitespacesAndNewlines)) }
             else { warnings.append(L10n.text("无法读取 PID %@ 的启动参数。", language: language, arguments: [String(pid)])) }
         }
-        let configured = argumentLines.count == mainPIDs.count && argumentLines.allSatisfy { line in
+        let configured = target.kind.isNative ? (mainPIDs.count == 1 && mainPIDs.first == nativeLaunchPID) : argumentLines.count == mainPIDs.count && argumentLines.allSatisfy { line in
             let tokens = line.split(whereSeparator: { $0.isWhitespace }).map(String.init)
             return tokens.contains("--proxy-server=\(endpoint.url)") && !tokens.contains("--no-proxy-server") &&
                 tokens.filter { $0.hasPrefix("--proxy-server=") }.count == 1
@@ -253,31 +362,45 @@ struct DiagnosticSnapshot {
         warnings.append(contentsOf: TCPConnection.warnings(sockets, language: language))
         return DiagnosticSnapshot(mainPIDs: mainPIDs, configured: configured, arguments: argumentLines.joined(separator: "\n"),
                                   connections: TCPConnection.parse(sockets.output), warnings: warnings,
-                                  backendPIDs: Set(rows.filter { family.contains($0.pid) && $0.executable.lowercased().contains("language_server") }.map(\.pid)))
+                                  backendPIDs: Set(rows.filter { family.contains($0.pid) && $0.executable.lowercased().contains("language_server") }.map(\.pid)),
+                                  resolvedAuthorities: endpoint.resolvedAuthorities())
     }
 
     func report(endpoint: ProxyEndpoint, probe: ProxyProbe, language: AppLanguage = .current, kind: ApplicationKind = .chatgpt, checkedAt: Date = Date()) -> String {
         func t(_ key: String, _ args: String...) -> String { L10n.text(key, language: language, arguments: args).replacingOccurrences(of: "ChatGPT", with: kind.name) }
-        let matched = connections.filter { endpoint.matches(remote: $0.remote) }
+        let matched = connections.filter { matches($0, endpoint: endpoint) }
         let formatter = DateFormatter()
         formatter.locale = language.locale
         formatter.dateStyle = .medium
         formatter.timeStyle = .medium
-        return [
+        var lines = [
             t("检查时间：%@", formatter.string(from: checkedAt)),
             t("检查地址：%@", endpoint.url),
             kind.name + ": " + (mainPIDs.isEmpty ? t("未运行") : t("运行中（PID %@）", mainPIDs.map(String.init).joined(separator: ", "))),
-            t("启动参数：%@", configured ? t("与当前代理地址匹配") : t("未确认匹配")),
+            kind.isNative ? t("启动设置") + " · " + (configured ? t("当前地址已传入") : t("未确认匹配")) :
+                t("启动参数：%@", configured ? t("与当前代理地址匹配") : t("未确认匹配")),
             t("代理探测：%@", probe.description),
+        ]
+        if let relayTunnels {
+            lines.append(t("本次启动后建立的 CONNECT 隧道数：%@。登录和聊天仍可能需要直连。", String(relayTunnels)))
+        }
+        lines += [
             t("实际连接：%@", matched.isEmpty ? t("本次快照未观察到到该代理的 TCP 连接") : t("观察到 %@ 条到该代理的 TCP 连接", String(matched.count))),
             "", t("ChatGPT 及其子进程的当前 TCP 连接："),
             connections.isEmpty ? t("无可见的已建立连接") : connections.map { "PID \($0.pid)  \($0.route)" }.joined(separator: "\n"),
-            "", t("后台服务"),
-            backendPIDs.isEmpty ? t("尚未观察到") : backendPIDs.sorted().map { pid in "PID \(pid): \(connections.filter { $0.pid == pid && endpoint.matches(remote: $0.remote) }.count)" }.joined(separator: "\n"),
-            t("后台连接尚需实际请求验证；未观察到不等于未使用代理。"),
+        ]
+        if !kind.isNative {
+            lines += [
+                "", t("后台服务"),
+                backendPIDs.isEmpty ? t("尚未观察到") : backendPIDs.sorted().map { pid in "PID \(pid): \(connections.filter { $0.pid == pid && matches($0, endpoint: endpoint) }.count)" }.joined(separator: "\n"),
+                t("后台连接尚需实际请求验证；未观察到不等于未使用代理。"),
+            ]
+        }
+        lines += [
             "", warnings.joined(separator: "\n"),
             t("连接快照不证明全部流量均经过代理；域名代理地址与数字 IP 可能无法直接匹配。其他连接也可能来自本地工具或子进程。"),
             t("代理探测由启动器独立发起，不等于 ChatGPT 已使用代理。语音 / WebRTC / UDP 与不支持代理环境变量的子进程不在保证范围内。")
-        ].joined(separator: "\n")
+        ]
+        return lines.joined(separator: "\n")
     }
 }
