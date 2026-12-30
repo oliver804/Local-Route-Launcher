@@ -18,7 +18,7 @@
   <a href="https://github.com/oliver804/Local-Route-Launcher/issues">Report an issue</a>
 </p>
 
-> Current stable release: [v1.6.0](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0). Adds Proxy manager on Mac and support for Gemini and Muse on macOS 14+.
+> Current stable release: [v1.6.0](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0). Proxy manager is available on Mac and Windows. Gemini and Muse are supported on macOS 14+ and available experimentally on Windows x64. If you installed an earlier build of v1.6.0, download the installer again.
 
 ## Screenshots
 
@@ -53,14 +53,14 @@
   <tr><td><img src="docs/images/windows-dark.en.png" alt="Windows dark appearance" width="100%"></td><td><img src="docs/images/windows-light.en.png" alt="Windows light appearance" width="100%"></td></tr>
 </table>
 
-<sub>Windows v1.5.0 with default settings from the release tests.</sub>
+<sub>Windows v1.6.0 with default settings from the release tests.</sub>
 </details>
 
 ## About
 
 Local Route Launcher is an open-source desktop tool that saves separate proxy launch settings for compatible builds of ChatGPT, Antigravity App and Antigravity IDE. Use an existing proxy or deploy GOST on an Ubuntu 24.04 LTS server you manage.
 
-On Mac, save proxies in Proxy manager and assign them to one or more apps. Gemini and Muse are available on macOS 14 and later. System proxy and DNS settings stay unchanged.
+Save proxies in Proxy manager and assign them to one or more apps. System proxy and DNS settings stay unchanged.
 
 ## Features
 
@@ -88,7 +88,7 @@ Check Apple menu → **About This Mac**: choose **arm64** for Apple M-series chi
 
 Open the DMG and drag **Local Route Launcher** to **Applications**. The [release page](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0) also provides a source archive and SHA-256 checksums.
 
-> Gemini and Muse are available on macOS 14+. Detectable **Electron versions of ChatGPT, Antigravity App and Antigravity IDE** are supported. Intel Macs need an Intel or Universal build of the target app; this launcher cannot run an Apple-Silicon-only app on Intel. Older native versions and Windows ARM64 remain unsupported. Restricted Microsoft Store packages may not allow direct launch.
+> Gemini and Muse are supported on macOS 14+ and available experimentally on Windows x64. Detectable **Electron versions of ChatGPT, Antigravity App and Antigravity IDE** are supported. Intel Macs need an Intel or Universal build of the target app; this launcher cannot run an Apple-Silicon-only app on Intel. Older native versions and Windows ARM64 remain unsupported. Restricted Microsoft Store packages may not allow direct launch.
 
 **Windows:** run the EXE installer for the current user; no separate .NET installation is needed. Includes nine interface languages, system tray controls and light / dark themes. The launcher searches installed packages; use **Choose app** to select a compatible executable for the selected app if needed. Windows ARM64 is not a supported or validated target.
 
@@ -98,14 +98,16 @@ The installer is not Authenticode-signed and may trigger SmartScreen. Verify the
 
 ## Quick start
 
-1. On Mac, add a proxy or deploy GOST in **Proxy manager**. On Windows, enter the host and port on the app page or deploy GOST under **Remote proxy**.
-2. Choose a proxy for the app. On Mac you can follow the default or pin a specific proxy.
+1. Open **Proxy manager** to add a proxy. Choose **Deploy GOST** to import an existing deployment or create a new one. The default HTTPS port for new deployments is 7890.
+2. Choose a proxy for the app. You can follow the default or pin a specific proxy.
 3. Save any open work and quit the app normally, then click its **Start** button.
 4. Click **Check connection** and open the detailed report if needed.
 
 **Restart the selected app after changing settings, and use the launcher for future launches.** Opening the app directly from the Dock does not automatically apply the proxy settings saved here.
 
-**Gemini and Muse** require macOS 14 or later. Quit both first and approve the bundled ProxyBridge extension when prompted. While either is routed, open both from the launcher. The other app may be blocked if opened manually. Stop both before quitting the launcher. Closing the window keeps menu bar controls available.
+**Gemini and Muse** need to be closed before setup. On Windows x64, approve installation of the shared routing service the first time you launch either app. Subsequent launches under the same account need no further approval. Stop both apps before choosing **Remove routing service** from the tray menu.
+
+On macOS 14+, approve the bundled ProxyBridge extension when prompted. While either is routed, open both from the launcher. The other app may be blocked if opened manually. Stop both before quitting the launcher. Closing the window keeps menu bar controls available.
 
 ## FAQ
 
@@ -179,7 +181,7 @@ The app is written to `build/release/<architecture>/`, and release files to `dis
 
 The default build targets the host architecture. Use `MACOS_ARCH=x86_64 make dmg verify` for Intel, or `MACOS_ARCH=arm64 make dmg verify` for Apple Silicon. Cross-compilation is not a substitute for target-machine validation.
 
-**Windows development:** use Windows x64, .NET SDK 10.0.402 and Inno Setup 6.
+**Windows development:** use Windows x64, .NET SDK 10.0.402, Inno Setup 6, Python 3, curl and x64 MinGW-w64 (GCC and windres).
 
 ```powershell
 ./scripts/build-windows.ps1 -Test

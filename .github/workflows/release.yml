@@ -126,7 +126,27 @@ jobs:
             test "$(git cat-file -t "$GITHUB_REF")" = tag
             existing="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')"
             if grep -Fxq "$GITHUB_REF_NAME" <<< "$existing"; then
-              gh release delete "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --yes
+              # Refresh an existing public version in place. Preserve its URL,
+              # discussion and release ID. Restore the old set on upload failure.
+              grep -Fxq 'Publish-Release: true' <<< "$tag_notes"
+              test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+              test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = false
+              gh release download "$GITHUB_REF_NAME" --dir build/previous
+              (cd build/previous && sha256sum --check SHA256SUMS.txt)
+              files=(build/release-ready/*)
+              for file in "${files[@]}"; do test -f "build/previous/${file##*/}"; done
+              restore() {
+                trap - ERR
+                gh release upload "$GITHUB_REF_NAME" --clobber build/previous/*
+                exit 1
+              }
+              trap restore ERR
+              gh release upload "$GITHUB_REF_NAME" --clobber "${files[@]}"
+              gh release download "$GITHUB_REF_NAME" --dir build/published
+              (cd build/published && cmp SHA256SUMS.txt ../release-ready/SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
+              gh release edit "$GITHUB_REF_NAME" --notes-file docs/RELEASE_NOTES.md
+              trap - ERR
+              exit 0
             fi
           fi
           gh release create "$GITHUB_REF_NAME" build/release-ready/* \

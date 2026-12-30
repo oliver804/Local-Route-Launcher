@@ -38,6 +38,8 @@ The historical preferences domain is retained across the 1.1.0 rename so existin
 
 Windows stores language, theme, host, port and selected executable in `%LOCALAPPDATA%\LocalRouteLauncher\settings.json`. Uninstall preserves this file; you may delete it separately. The launcher sends a proxy HEAD request before launch or when you choose Check connection and passes proxy settings to the target process. Discovery queries current-user installed packages. Process inspection reads the Windows process list locally and filters reports to the selected app and descendants. TCP inspection uses the system API, without capturing traffic contents or uploading reports. Account data, cookies and chats are not read. System proxy, DNS and network registry settings are not changed.
 
+On Windows, Gemini and Muse share an on-demand local routing service. Installation requires administrator approval. The service uses WinDivert to process network packets and matches rules by account, session and application path. Routing can involve destination addresses, ports and DNS names. The service stops when the last routed app exits. You can remove it from the tray menu.
+
 ## Website analytics
 
 The Chinese and English project website pages use Google Analytics 4 (measurement ID: `G-EKDF5J9PFF`) to understand website visits. The website loads Google's `gtag.js` and sends visit data, such as page views, to Google. This may include page URLs, referring sources, browser and device information. Google Analytics uses first-party cookies to distinguish visitors and sessions. Enabled enhanced measurement events and data retention depend on the Analytics property's settings.

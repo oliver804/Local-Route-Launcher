@@ -137,10 +137,10 @@ private final class BridgeSession {
         self.client = client
     }
 
-    func close() {
+    func close(gracefully: Bool = false) {
         guard !closed else { return }
         closed = true
-        client.forceCancel()
+        if gracefully { client.cancel() } else { client.forceCancel() }
         upstream?.forceCancel()
         udpListener?.cancel()
         udpPeer?.forceCancel()
@@ -210,22 +210,41 @@ private final class BridgeSession {
     }
     func reject() {
         owner.stats.errors += 1
-        send(Data([5,5,0,1,0,0,0,0,0,0])) { $0.close() }
+        // A forced TCP reset can discard the SOCKS failure before the client
+        // reads it. Finish the reply with a FIN. Explicit stops still abort.
+        client.send(content: Data([5,5,0,1,0,0,0,0,0,0]), contentContext: .finalMessage,
+                    isComplete: true, completion: .contentProcessed { [weak self] error in
+            self?.close(gracefully: error == nil)
+        })
     }
     func connect(_ endpoint: NWEndpoint) {
         let remote = tunnel.makeConnection()
         upstream = remote
-        remote.start(queue: owner.queue)
-        Tunnel.connect(remote, destination: endpoint) { [weak self] first in
-            guard let self, !self.closed, let user = self.user else { return }
-            guard let first else { self.reject(); return }
-            self.owner.stats.tunnels[user,default: 0] += 1
-            self.active = true
-            self.send(self.ok + Data([0,0]) + first) { s in
-                s.pump(s.client, remote)
-                s.pump(remote, s.client)
+        // Send CONNECT exactly once, after TCP and (if enabled) TLS are ready.
+        // All callbacks are serialized on owner.queue.
+        var started = false
+        remote.stateUpdateHandler = { [weak self, weak remote] state in
+            guard let self, let remote, !self.closed, !started else { return }
+            switch state {
+            case .ready:
+                started = true
+                Tunnel.connect(remote, destination: endpoint) { [weak self] first in
+                    guard let self, !self.closed, let user = self.user else { return }
+                    guard let first else { self.reject(); return }
+                    self.owner.stats.tunnels[user,default: 0] += 1
+                    self.active = true
+                    self.send(self.ok + Data([0,0]) + first) { s in
+                        s.pump(s.client, remote)
+                        s.pump(remote, s.client)
+                    }
+                }
+            case .failed, .waiting:
+                started = true
+                self.reject()
+            default: break
             }
         }
+        remote.start(queue: owner.queue)
     }
     func pump(_ src: NWConnection, _ dst: NWConnection) {
         src.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data,_,done,error in

@@ -18,7 +18,7 @@
   <a href="https://github.com/oliver804/Local-Route-Launcher/issues">反馈问题</a>
 </p>
 
-> 当前稳定版：[v1.6.0](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0)。Mac 新增代理管理，macOS 14 及以上支持 Gemini 和 Muse。
+> 当前稳定版：[v1.6.0](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0)。Mac 和 Windows 均支持代理管理。macOS 14 及以上支持 Gemini 和 Muse，Windows x64 提供实验性支持。已安装早期 v1.6.0 的用户请重新下载安装包。
 
 ## 预览
 
@@ -53,14 +53,14 @@
   <tr><td><img src="docs/images/windows-dark.png" alt="Windows 深色模式" width="100%"></td><td><img src="docs/images/windows-light.png" alt="Windows 浅色模式" width="100%"></td></tr>
 </table>
 
-<sub>Windows v1.5.0，使用发布测试的默认配置。</sub>
+<sub>Windows v1.6.0，使用发布测试的默认配置。</sub>
 </details>
 
 ## 简介
 
 Local Route Launcher 是一款开源桌面工具，可为兼容的 ChatGPT、Antigravity App 和 Antigravity IDE 保存独立的代理启动配置。你可以使用已有代理，也可以在自己管理的 Ubuntu 24.04 LTS 服务器上部署 GOST。
 
-Mac 版可在「代理管理」中添加代理，供多个应用共用或各自选择。macOS 14 及以上还支持 Gemini 和 Muse。无需切换系统代理或修改系统 DNS。
+在「代理管理」中添加代理，供多个应用共用或各自选择。无需切换系统代理或修改系统 DNS。
 
 ## 功能
 
@@ -88,7 +88,7 @@ Mac 版可在「代理管理」中添加代理，供多个应用共用或各自�
 
 打开 DMG，将 **Local Route Launcher** 拖入 **Applications（应用程序）**。[发布页面](https://github.com/oliver804/Local-Route-Launcher/releases/tag/v1.6.0)同时提供源码包和 SHA-256 校验文件。
 
-> macOS 14 及以上另支持 Gemini 和 Muse。两平台均支持可识别的 **Electron 版 ChatGPT、Antigravity App 和 Antigravity IDE**，目标应用也必须提供适用于本机芯片的版本；Intel Mac 需要目标应用的 Intel 或通用版本，启动器不能让仅支持 Apple Silicon 的应用在 Intel 上运行。旧版原生 ChatGPT 仍不支持。
+> macOS 14 及以上支持 Gemini 和 Muse，Windows x64 提供实验性支持。两平台均支持可识别的 **Electron 版 ChatGPT、Antigravity App 和 Antigravity IDE**，目标应用也必须提供适用于本机芯片的版本；Intel Mac 需要目标应用的 Intel 或通用版本，启动器不能让仅支持 Apple Silicon 的应用在 Intel 上运行。旧版原生 ChatGPT 仍不支持。
 
 **Windows：**运行 EXE 安装包，按提示安装到当前用户，无需另装 .NET。应用支持九种语言、系统托盘和深浅外观。自动查找已安装的兼容应用；找不到时使用「选择应用」指定所选应用的 EXE。Windows ARM64 尚未验证，不作为支持平台。
 
@@ -98,14 +98,16 @@ Mac 版可在「代理管理」中添加代理，供多个应用共用或各自�
 
 ## 快速开始
 
-1. Mac 打开「代理管理」，添加已有代理或部署 GOST。Windows 可在应用页填写地址和端口，也可从「远程代理」部署 GOST。
-2. 为应用选择代理。Mac 可跟随默认代理或指定一个固定代理。
+1. 打开「代理管理」，添加现有代理，或选择「部署 GOST」导入已有服务器或新建代理。新部署默认使用 HTTPS 端口 7890。
+2. 为每个应用选择「跟随默认代理」或指定一个固定代理。
 3. 保存工作并正常退出所选应用，再点击对应的 **启动** 按钮。
 4. 点击 **查看代理情况** 检查连接，按需打开详细报告。
 
 **修改配置后需要重启对应应用，后续也请通过启动器打开。** 从 Dock 直接打开应用，不会自动附带这里保存的代理配置。
 
-**Gemini 和 Muse** 需要 macOS 14 或更高版本。首次使用前退出两款应用，按提示允许内置 ProxyBridge 扩展。代理运行期间两款应用都请通过启动器打开，单独打开的另一款可能无法联网。先停止这两款应用，再退出启动器。关闭主窗口后仍可从菜单栏操作。
+**Gemini 和 Muse** 使用前请先退出两款应用。Windows x64 首次启动其中一款时，请按提示授权安装共用网络服务。之后同一账户可一键启停。停止两款应用后，可右键托盘图标选择「卸载网络服务」。
+
+在 macOS 14 及以上，按提示允许内置 ProxyBridge 扩展。代理运行期间两款应用都请通过启动器打开，单独打开的另一款可能无法联网。先停止这两款应用，再退出启动器。关闭主窗口后仍可从菜单栏操作。
 
 ## 常见问题
 
@@ -180,7 +182,7 @@ make verify      # 验证安装包、签名与图标
 
 默认构建本机架构；可用 `MACOS_ARCH=x86_64 make dmg verify` 构建 Intel 安装包，或 `MACOS_ARCH=arm64 make dmg verify` 构建 Apple Silicon 安装包。跨架构编译不等于完成目标机器验收。
 
-**Windows 构建：**需要 Windows x64、.NET SDK 10.0.402 和 Inno Setup 6。
+**Windows 构建：**需要 Windows x64、.NET SDK 10.0.402、Inno Setup 6、Python 3、curl 和 x64 MinGW-w64（GCC、windres）。
 
 ```powershell
 ./scripts/build-windows.ps1 -Test

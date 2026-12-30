@@ -63,7 +63,8 @@ signal.pause()
         r,w,status = await check.handshake(label, listeners[label], 1, '203.0.113.7', 443)
         streams.append((r,w))
         if tag is None:
-            assert status[1] == 5
+            assert status == bytes([5,5,0,1,0,0,0,0,0,0])
+            assert await r.read(1) == b""
             return
         assert status == relay.reply + bytes(2)
         assert await r.readexactly(len(tag)) == tag.encode()
@@ -155,6 +156,12 @@ signal.pause()
             await ping(m)
         assert seen[3] == ('deny',dest) and seen[4:] and all(x==('deny','tls') for x in seen[4:]),seen
         print('PASS: HTTP refusal and TLS failure returned SOCKS errors, other connection remained live')
+        await action('gemini','deny')
+        for _ in range(10):
+            await connect('gemini', None)
+        await action('gemini','stop')
+        await ping(m)
+        assert seen[-10:] == [('deny',dest)]*10
         for _ in range(20):
             await action('gemini','remote')
             await ping(m)
