@@ -11,7 +11,11 @@ public static class WindowsPlatform
     // Fixed scripts only; no host, port, or application path is interpolated into PowerShell.
     private static async Task<string> RunScript(string script)
     {
-        var info = new ProcessStartInfo(PowerShell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo(PowerShell)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = new System.Text.UTF8Encoding(false), StandardErrorEncoding = new System.Text.UTF8Encoding(false)
+        };
         foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; " + script }) info.ArgumentList.Add(a);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("ProcessReadFailed");
         var output = process.StandardOutput.ReadToEndAsync();
@@ -38,7 +42,8 @@ public static class WindowsPlatform
         var candidates = new List<string>();
         try
         {
-            var json = application == "chatgpt" ? await RunScript(script) : "";
+            const string nativeScript = "@(Get-AppxPackage | Where-Object { $_.Name -match 'Gemini|Muse' } | ForEach-Object { $p=$_; $m=Get-AppxPackageManifest $p; @($m.Package.Applications.Application) | ForEach-Object { if ($_.Executable) { Join-Path $p.InstallLocation $_.Executable } } }) | ConvertTo-Json -Compress";
+            var json = application == "chatgpt" ? await RunScript(script) : TargetApp.Get(application).Native ? await RunScript(nativeScript) : "";
             if (!string.IsNullOrWhiteSpace(json))
             {
                 using var doc = JsonDocument.Parse(json);
@@ -52,6 +57,17 @@ public static class WindowsPlatform
         foreach (var root in new[] { Path.Combine(local, "Programs"), local, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
         foreach (var executable in application == "antigravityIDE" ? new[] { target.Executable, "Antigravity.exe" } : new[] { target.Executable })
             candidates.Add(Path.Combine(root, target.Folder, executable));
+        if (target.Native)
+        {
+            var vendor = application == "gemini" ? "Google" : "Meta";
+            foreach (var root in new[] { Path.Combine(local, "Programs"), local, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+            foreach (var folder in new[] { target.Folder, Path.Combine(vendor, target.Folder), vendor + " " + target.Folder })
+            foreach (var exe in new[] { target.Executable, vendor + " " + target.Executable })
+            {
+                candidates.Add(Path.Combine(root, folder, exe));
+                candidates.Add(Path.Combine(root, folder, "Application", exe));
+            }
+        }
         return candidates.Where(path => IsCompatible(path, application)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
     public static bool IsCompatible(string path, string application = "chatgpt")
@@ -61,9 +77,9 @@ public static class WindowsPlatform
             var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
             var target = TargetApp.Get(application);
             var file = Path.GetFileName(path);
-            if (!File.Exists(path) || !(string.Equals(file, target.Executable, StringComparison.OrdinalIgnoreCase) ||
-                application == "antigravityIDE" && string.Equals(file, "Antigravity.exe", StringComparison.OrdinalIgnoreCase)) ||
-                !File.Exists(Path.Combine(directory, "icudtl.dat")) || !File.Exists(Path.Combine(directory, "chrome_100_percent.pak"))) return false;
+            if (!File.Exists(path) || !target.AcceptsFile(file)) return false;
+            if (target.Native) return Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal);
+            if (!File.Exists(Path.Combine(directory, "icudtl.dat")) || !File.Exists(Path.Combine(directory, "chrome_100_percent.pak"))) return false;
             if (application == "antigravityIDE")
             {
                 var product = Path.Combine(directory, "resources", "app", "product.json");
@@ -77,7 +93,7 @@ public static class WindowsPlatform
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or JsonException) { return false; }
     }
     public static List<ProcessRow> Roots(string path, IEnumerable<ProcessRow> rows) => rows.Where(p => string.Equals(p.Path, path, StringComparison.OrdinalIgnoreCase) && !SplitArguments(p.CommandLine).Any(a => a.StartsWith("--type=", StringComparison.Ordinal))).ToList();
-    public static async Task<int> Launch(string path, ProxyEndpoint endpoint, string application = "chatgpt")
+    internal static async Task<int> Launch(string path, ProxyEndpoint endpoint, string application = "chatgpt", NativeRoutes? routes = null)
     {
         path = Path.GetFullPath(path);
         if (!IsCompatible(path, application)) throw new InvalidOperationException("InvalidApplication");
@@ -90,10 +106,30 @@ public static class WindowsPlatform
                     throw new InvalidOperationException("AlreadyRunning");
         }
         var info = new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path)! };
-        foreach (var a in endpoint.Arguments) info.ArgumentList.Add(a);
-        foreach (var pair in endpoint.Environment) info.Environment[pair.Key] = pair.Value;
-        using var started = Process.Start(info) ?? throw new InvalidOperationException("LaunchFailed");
-        return started.Id;
+        bool native = TargetApp.Get(application).Native;
+        if (native)
+        {
+            if (routes == null) throw new InvalidOperationException("RouteUnavailable");
+            await routes.Enable(application, path, endpoint);
+            // A shared WebView2 binary must never receive a machine-wide process rule.
+            info.Environment["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = string.Join(" ", endpoint.Arguments);
+        }
+        else
+        {
+            foreach (var a in endpoint.Arguments) info.ArgumentList.Add(a);
+            foreach (var pair in endpoint.Environment) info.Environment[pair.Key] = pair.Value;
+        }
+        try
+        {
+            if (native && !routes!.Alive) throw new InvalidOperationException("RouteUnavailable");
+            using var started = Process.Start(info) ?? throw new InvalidOperationException("LaunchFailed");
+            return started.Id;
+        }
+        catch
+        {
+            if (native) await routes!.Disable(application);
+            throw;
+        }
     }
     public static async Task Stop(string path)
     {

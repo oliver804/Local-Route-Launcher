@@ -99,7 +99,44 @@ report_machine() {
 if [[ $operation == preflight ]]; then
     emit "system:Ubuntu 24.04 · $arch"
     report_machine
-    if [[ -f $state/owner ]]; then emit managed; fi
+    # Recover a committed installation after changing devices. Never redeploy,
+    # start the service, or change its allow list during discovery.
+    if [[ -e $state || -L $state ]]; then
+        [[ ! -L $state && -f $state/owner && ! -L $state/owner &&
+           $(cat "$state/owner") == 'Local Route Launcher' ]] || fail ownership
+        [[ -f $state/lock && ! -L $state/lock ]] || fail ownership
+        exec 9<"$state/lock"
+        flock -n 9 || fail busy
+        [[ ! -e $pending && ! -L $pending ]] || fail busy
+        # An earlier occupied-port check can leave just an owner and a lock.
+        if [[ ! -e $config && ! -L $config && ! -e $state/settings && ! -L $state/settings &&
+              ! -e $unit_dir/$service && ! -e $unit_dir/$renew.timer && ! -e $unit_dir/$renew.service &&
+              ! -e $state/firewall-owned && ! -e $state/user-created ]]; then
+            exit 0
+        fi
+        [[ ! -L $config && -x $config/gost && -f $config/version && ! -L $config/version &&
+           -f $state/settings && ! -L $state/settings && -f $config/proxy.yml && ! -L $config/proxy.yml ]] || fail ownership
+        grep -Fxq '# local-route-launcher-gost managed' "$unit_dir/$service" || fail ownership
+        settings=()
+        while IFS= read -r line; do settings+=("$line"); done < "$state/settings"
+        [[ ${#settings[@]} == 4 && ${settings[0]} =~ ^[a-zA-Z0-9:.][a-zA-Z0-9.:-]{0,252}$ &&
+           ${settings[1]} =~ ^[1-9][0-9]{0,4}$ && ${settings[2]} =~ ^[0-9]{1,5}$ &&
+           ${settings[3]} =~ ^(ip|domain)$ ]] || fail configuration
+        grep -Fxq "  addr: \":${settings[1]}\"" "$config/proxy.yml" || fail configuration
+        if [[ ${settings[2]} != 0 ]]; then
+            grep -Fxq "  addr: \":${settings[2]}\"" "$config/proxy.yml" || fail configuration
+        fi
+        # Existing deployments store the active source in the clients admission.
+        source=$(awk '/^  matchers:$/ {getline; print; n++} END {if(n!=1)exit 1}' "$config/proxy.yml") || fail configuration
+        pattern='^  - "([0-9a-fA-F:.]+(/[1-9][0-9]{0,2})?)"$'
+        [[ $source =~ $pattern ]] || fail configuration
+        allow=${BASH_REMATCH[1]}
+        installed=$(cat "$config/version")
+        [[ $installed =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail version-unreadable
+        emit managed
+        emit "version:$installed"
+        emit "import:${settings[0]}|${settings[1]}|$allow|${settings[2]}|${settings[3]}"
+    fi
     exit 0
 fi
 

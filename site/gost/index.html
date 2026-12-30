@@ -40,8 +40,8 @@
   <meta property="og:description" content="用 Local Route Launcher 通过 SSH 在自管 Ubuntu 24.04 LTS 服务器部署 GOST HTTPS 代理，并在 macOS 或 Windows 上分配给需要的应用。">
   <meta property="og:url" content="https://oliver804.github.io/Local-Route-Launcher/gost/">
   <meta property="og:image" content="https://oliver804.github.io/Local-Route-Launcher/assets/gost-servers.png">
-  <meta property="og:image:width" content="866">
-  <meta property="og:image:height" content="847">
+  <meta property="og:image:width" content="1070">
+  <meta property="og:image:height" content="735">
   <meta property="og:image:alt" content="远程代理服务器列表，显示 GOST HTTPS 入口、已分配应用和服务状态">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://oliver804.github.io/Local-Route-Launcher/assets/gost-servers.png">
@@ -72,8 +72,8 @@
     <p class="article-lead">使用 macOS 或 Windows 版 Local Route Launcher，通过 SSH 在你管理的服务器上部署 GOST，再把代理分配给各个应用。</p>
     <div class="article-actions"><a class="button primary" href="../#download">下载启动器</a></div>
     <figure class="gost-guide-preview">
-      <a href="../assets/gost-servers.png"><img src="../assets/gost-servers.png" width="866" height="847" alt="远程代理服务器列表，显示 GOST HTTPS 入口、已分配应用和服务状态"></a>
-      <figcaption>macOS v1.5.0 的远程代理页面。图中是示例私网地址。实际申请公网证书时，请填写服务器的公网 IP 或已解析的域名。</figcaption>
+      <a href="../assets/gost-servers.png"><img src="../assets/gost-servers.png" width="1070" height="735" alt="远程代理服务器列表，显示 GOST HTTPS 入口、已分配应用和服务状态"></a>
+      <figcaption>macOS v1.6.0 的代理管理页面。图中是示例私网地址。实际申请公网证书时，请填写服务器的公网 IP 或已解析的域名。</figcaption>
     </figure>
     <section aria-labelledby="requirements">
       <h2 id="requirements">部署前准备</h2>
@@ -85,8 +85,8 @@
     <section aria-labelledby="steps">
       <h2 id="steps">部署、验证与分配</h2>
       <ol>
-        <li>打开「远程代理 → 部署服务器」，填写服务器地址和 SSH 登录信息。首次连接时从服务器控制台核对主机指纹。</li>
-        <li>选择公网 IP 证书或域名证书，确认 HTTPS 端口（默认 8443）和允许的客户端来源，再部署。</li>
+        <li>打开「代理管理 → 部署 GOST」。填写服务器地址和 SSH 登录信息。首次连接时从服务器控制台核对主机指纹。</li>
+        <li>如果检测到由启动器部署的 GOST，可直接导入，保留原端口和允许来源。新部署请选择公网 IP 或域名证书，确认 HTTPS 端口（默认 7890）和允许的客户端来源，再部署。</li>
         <li>验证成功后，选择「分配应用」。正常退出相关应用并通过启动器重新打开，新设置随启动生效。</li>
       </ol>
     </section>

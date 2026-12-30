@@ -10,7 +10,6 @@ public sealed partial class MainWindow
 {
     private bool showingRemote;
     private ComboBox sourceChoice = null!;
-    private readonly Dictionary<string, Guid?> sourceDrafts = [];
     private readonly Dictionary<Guid, (DateTimeOffset Time, RemoteHealth Health, bool Stopped)> remoteChecks = [];
     private IReadOnlyList<RemoteServer> Servers => settings.RemoteServers ?? [];
     private sealed record SourceOption(Guid? Id, string Label);
@@ -20,18 +19,18 @@ public sealed partial class MainWindow
     private Border? dialogBackdrop;
 
     private string Rc(string chinese, string english) => settings.ResolvedLanguage is "zh-CN" or "zh-TW" ? chinese : english;
-    private ProxyEndpoint Endpoint(AppProfile profile)
-    {
-        if (profile.RemoteProxyId == null) return new ProxyEndpoint(profile.Host, profile.Port);
-        return Servers.FirstOrDefault(s => s.Id == profile.RemoteProxyId)?.Endpoint ?? throw new ArgumentException("InvalidSettings");
-    }
+    private ProxyEndpoint Endpoint(AppProfile profile) => settings.Resolve(profile.RemoteProxyId);
 
     private ComboBox ProxySourcePicker()
     {
-        var choices = new List<SourceOption> { new(null, Rc("手动代理", "Manual proxy")) };
+        var choices = new List<SourceOption> {
+            new(null, Rc("跟随默认代理", "Follow default") + " · " + (ProxyName(settings.DefaultProxyId) ?? Rc("未设置", "Not set"))),
+            new(Guid.Empty, Rc("未分配", "Unassigned"))
+        };
+        choices.AddRange(Manual.Select(p => new SourceOption(p.Id, p.Name)));
         choices.AddRange(Servers.Select(server => new SourceOption(server.Id, server.Name)));
         if (settings.RemoteProxyId is Guid selected && !choices.Any(x => x.Id == selected))
-            choices.Add(new(selected, Rc("远程代理已缺失", "Remote proxy missing")));
+            choices.Add(new(selected, Rc("代理已缺失", "Proxy missing")));
         var menu = RemoteSelect(choices, choices.FindIndex(x => x.Id == settings.RemoteProxyId));
         menu.DisplayMemberPath = nameof(SourceOption.Label);
         System.Windows.Automation.AutomationProperties.SetName(menu, Rc("代理来源", "Proxy source"));
@@ -66,6 +65,8 @@ public sealed partial class MainWindow
     {
         string data = mark switch
         {
+            "gemini" => "M12 2 Q12 12 22 12 Q12 12 12 22 Q12 12 2 12 Q12 12 12 2Z",
+            "muse" => "M3 10v4 M7 6v12 M11 2v20 M15 7v10 M19 4v16 M23 10v4",
             "server" => "M3 3H21V11H3Z M3 13H21V21H3Z M7 7H7.1 M11 7H17 M7 17H7.1 M11 17H17",
             "chatgpt" => "M16 13a2 2 0 0 1-2 2H8l-4 3V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z M17 8h1a2 2 0 0 1 2 2v10l-3-2h-5",
             "antigravity" => "M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8L11 3Z M19 13v6m-3-3h6 M4 18v3m-1.5-1.5h3",
@@ -207,22 +208,16 @@ public sealed partial class MainWindow
     private void BuildRemotePane()
     {
         var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-        header.Children.Add(RemoteText(Rc("远程代理", "Remote proxy"), 27, bold: true));
-        header.Children.Add(RemoteText(Rc("部署和管理自己的 GOST 服务器", "Deploy and manage your own GOST servers"), 12, muted));
-        Button DeployButton() => RemoteButton(Rc("部署服务器", "Deploy server"), ConnectServerDialog, DialogButtonKind.Primary, "+");
-        panel.Children.Add(Servers.Count == 0 ? header : RemoteBetween(header, DeployButton()));
-        if (Servers.Count == 0)
-        {
-            var empty = Card();
-            var centered = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            centered.Children.Add(RemoteServerIcon());
-            AddSpaced(centered, RemoteText(Rc("连接你的第一台服务器", "Connect your first server"), 15, bold: true), 13);
-            AddSpaced(centered, RemoteText(Rc("在 VPS 上部署 GOST，供各应用独立选用。", "Deploy GOST on a VPS and select it independently for each app."), 13, muted), 9);
-            var deploy = DeployButton(); deploy.HorizontalAlignment = HorizontalAlignment.Center;
-            AddSpaced(centered, deploy, 9);
-            empty.Children.Add(new Grid { Height = 238, Children = { centered } });
-            return;
-        }
+        header.Children.Add(RemoteText(Rc("代理管理", "Proxy Manager"), 27, bold: true));
+        header.Children.Add(RemoteText(Rc("添加一次，供多个应用使用。", "Add once and share across apps."), 12, muted));
+        panel.Children.Add(RemoteBetween(header, RemoteActions(
+            RemoteButton(Rc("部署 GOST", "Deploy GOST"), ConnectServerDialog),
+            RemoteButton(Rc("添加代理", "Add proxy"), () => EditManual(null), DialogButtonKind.Primary, "+"))));
+        panel.Children.Add(RemoteBetween(RemoteText(Rc("全部代理", "All proxies") + $"  {Manual.Count + Servers.Count}", 14, bold: true),
+            RemoteButton(probing ? Rc("检测中…", "Checking…") : Rc("全部检测", "Check all"), () => ProbeLibrary(null), DialogButtonKind.Link, "↻")));
+        if (Manual.Count + Servers.Count == 0)
+            AddSpaced(panel, RemoteNotice(Rc("添加 HTTP 或 HTTPS 代理，或通过 SSH 部署、导入 GOST。", "Add an HTTP or HTTPS proxy, or deploy or import GOST over SSH.")));
+        foreach (var item in Manual) ManualCard(item);
         foreach (var server in Servers)
         {
             var box = Card();
@@ -239,13 +234,17 @@ public sealed partial class MainWindow
                     Rc("仅允许指定来源", "Restricted sources only"), 11, remoteFaint, mono: true), 6);
             var bindings = new StackPanel();
             bindings.Children.Add(RemoteText(Rc("使用此代理的应用", "Assigned apps"), 11, remoteFaint));
-            var users = TargetApp.All.Where(app => Profile(app.Id).RemoteProxyId == server.Id).ToArray();
+            var users = TargetApp.All.Where(app => settings.EffectiveId(app.Id) == server.Id).ToArray();
             if (users.Length == 0) AddSpaced(bindings, RemoteText(Rc("尚未分配", "None assigned"), 13, muted), 7);
-            else AddSpaced(bindings, RemoteActions(users.Select(app => (UIElement)RemoteChip(app.Name, NoticeTone.Good)).ToArray()), 7);
-            AddSpaced(box, RemoteBetween(bindings, RemoteActions(
+            else AddSpaced(bindings, RemoteText(string.Join(" · ", users.Select(app => app.Name)), 12, accent));
+            AddSpaced(box, bindings, 10);
+            var tools = new WrapPanel();
+            foreach (var button in new[] { DefaultButton(server.Id),
                 RemoteButton(Rc("检查代理", "Check proxy"), () => HealthServerDialog(server), glyph: "↻"),
                 RemoteButton(Rc("管理", "Manage"), () => ManageServerDialog(server)),
-                RemoteButton(Rc("分配应用", "Assign apps"), () => AssignServerDialog(server), DialogButtonKind.Primary))), 13);
+                RemoteButton(Rc("分配应用", "Assign apps"), () => AssignServerDialog(server), DialogButtonKind.Primary) })
+            { button.Margin = new Thickness(0, 3, 7, 0); tools.Children.Add(button); }
+            AddSpaced(box, tools, 13);
             AddSpaced(box, new Border { Height = 1, Background = remoteLine }, 11);
             AddSpaced(box, RemoteBetween(
                 RemoteText(Rc("VPS 服务独立运行 · SSH 用于部署和维护", "The VPS runs independently · SSH is used for setup and maintenance"), 11, remoteFaint),
@@ -262,7 +261,9 @@ public sealed partial class MainWindow
     private ComboBox RemoteSelect(IEnumerable<object> choices, int index = 0) => new()
     {
         ItemsSource = choices, SelectedIndex = index, MinHeight = 34, Padding = new Thickness(9, 6, 9, 6),
-        Foreground = ink, Background = field, BorderBrush = remoteLine,
+        // The native WPF ComboBox paints its own hover and dropdown surfaces.
+        // Keep text and background on the same system palette in both themes.
+        Foreground = SystemColors.WindowTextBrush, Background = SystemColors.WindowBrush,
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
 
@@ -319,7 +320,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private void FrameDialog(Window dialog, string title, string subtitle, StackPanel body, UIElement? left, UIElement right, int step = 0)
+    private void FrameDialog(Window dialog, string title, string subtitle, StackPanel body, UIElement? left, UIElement right, int step = 0, bool importing = false)
     {
         dialog.Title = title;
         var frame = new DockPanel();
@@ -328,7 +329,9 @@ public sealed partial class MainWindow
         AddSpaced(head, RemoteText(subtitle, 11.5, muted), 3);
         if (step > 0)
         {
-            string[] labels = [Rc("连接服务器", "Connect server"), Rc("代理配置", "Configure proxy"),
+            string[] labels = importing
+                ? [Rc("连接服务器", "Connect server"), Rc("确认导入", "Review import"), Rc("分配应用", "Assign apps")]
+                : [Rc("连接服务器", "Connect server"), Rc("代理配置", "Configure proxy"),
                 Rc("部署验证", "Deploy and verify"), Rc("分配应用", "Assign apps")];
             AddSpaced(head, RemoteColumns(labels.Select((label, index) =>
             {
@@ -411,6 +414,8 @@ public sealed partial class MainWindow
             "fingerprint" => Rc("无法读取 SSH ED25519 指纹。请检查网络和 SSH 端口。", "Unable to read the SSH ED25519 fingerprint. Check the network and SSH port."),
             "host-key" => Rc("SSH 指纹已变化。请通过云厂商控制台核对服务器身份。", "The SSH fingerprint changed. Verify the server identity through your provider."),
             "auth" => Rc("SSH 认证失败。请检查密码或私钥。", "SSH authentication failed. Check the password or private key."),
+            "duplicate" => Rc("本机已有同名或相同入口的代理。请检查代理管理或修改名称。", "A local proxy has the same name or endpoint. Check Proxy Manager or rename it."),
+            "local" => Rc("本机已有这台服务器，请在「代理管理」中查看。", "This server is already in Proxy Manager."),
             "managed" => Rc("这台服务器已有受管 GOST 实例。", "This server already has a managed GOST instance."),
             "system" or "architecture" => Rc("需要 Ubuntu 24.04 LTS、systemd 和 x86_64 或 arm64。", "Ubuntu 24.04 LTS, systemd and x86_64 or arm64 are required."),
             "permission" => Rc("部署需要 root 或 sudo 权限。", "Deployment requires root or sudo access."),
@@ -437,11 +442,12 @@ public sealed partial class MainWindow
         var phase = WizardPhase.Plan;
         var stage = ServerDeploymentStage.Preflight;
         bool working = false, trusted = false, ipCertificate = false, socksEnabled = false;
-        string name = "", host = "", sshPort = "22", user = "", domain = "", publicIp = "", port = "443", allow = "", socksPort = "1080";
+        string name = "", host = "", sshPort = "22", user = "", domain = "", publicIp = "", port = RemoteServer.DefaultProxyPort, allow = "", socksPort = "1080";
         string? fingerprint = null, error = null;
         var credentials = new ServerCredentials(false, "", "", "");
         var ssh = (Host: "", Port: 22, User: "");
         RemoteServer? candidate = null;
+        bool importing = false;
         dialog.Closing += (_, e) => e.Cancel = working;
 
         void Render()
@@ -473,7 +479,7 @@ public sealed partial class MainWindow
                             ssh = RemoteServer.Address(host, sshPort, user);
                             credentials.Validate();
                             if (name.Trim().Length is < 1 or > 80) throw new ArgumentException();
-                            if (Servers.Any(s => s.Host == ssh.Host && s.SshPort == ssh.Port)) throw new ServerOperationError("managed");
+                            if (Servers.Any(s => s.Host == ssh.Host && s.SshPort == ssh.Port)) throw new ServerOperationError("local");
                             fingerprint = await RemoteServerClient.Fingerprint(ssh.Host, ssh.Port, ssh.User);
                             trusted = false;
                         });
@@ -497,7 +503,15 @@ public sealed partial class MainWindow
                         await Work(async () =>
                         {
                             var reply = await RemoteServerClient.Perform(ServerAction.Preflight, ssh.Host, ssh.Port, ssh.User, verified, credentials);
-                            if (reply.Has("managed")) throw new ServerOperationError("managed");
+                            if (reply.Has("managed"))
+                            {
+                                var existing = RemoteServer.Import(name, ssh, verified, reply.Events);
+                                if (settings.Conflicts(existing.Id, existing.Name, existing.Endpoint)) throw new ServerOperationError("duplicate");
+                                candidate = existing;
+                                importing = true;
+                                step = 2;
+                                return;
+                            }
                             if (allow.Length == 0 && reply.Value("source") is string source)
                             {
                                 try { allow = RemoteServer.AllowedSource(source); } catch (ArgumentException) { }
@@ -509,6 +523,23 @@ public sealed partial class MainWindow
                     trust.Checked += (_, _) => { trusted = true; right.IsEnabled = true; };
                     trust.Unchecked += (_, _) => { trusted = false; right.IsEnabled = false; };
                 }
+            }
+            else if (step == 2 && importing)
+            {
+                var existing = candidate!;
+                if (error != null) AddSpaced(body, RemoteNotice(error, NoticeTone.Error));
+                AddSpaced(body, RemoteNotice(Rc("检测到已有部署。导入仅保存到本机，不更改服务器。请核对允许来源，必要时在导入后更新访问规则。",
+                    "Existing deployment found. Import saves locally without changing the server. Review the allowed source and update access if needed.")));
+                AddSpaced(body, RemoteTile(existing.Name + " · GOST " + existing.Version, existing.Endpoint.Url, mono: true));
+                AddSpaced(body, RemoteTile(Rc("允许来源", "Allowed source"), existing.Allow, mono: true));
+                if (existing.SocksPort is int socksPortValue) AddSpaced(body, RemoteTile("SOCKS5", socksPortValue.ToString()));
+                left = RemoteButton(Rc("返回", "Back"), () => { importing = false; candidate = null; step = 1; fingerprint = null; trusted = false; error = null; Render(); });
+                right = RemoteButton(Rc("导入到代理管理", "Import to Proxy Manager"), () =>
+                {
+                    try { PutRemote(existing); credentials = new(false, "", "", ""); step = 4; error = null; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = Rc("无法保存本地设置。", "Unable to save local settings."); }
+                    Render();
+                }, DialogButtonKind.Primary);
             }
             else if (step == 2)
             {
@@ -563,6 +594,7 @@ public sealed partial class MainWindow
                     {
                         candidate = RemoteServer.Create(Guid.NewGuid(), name, ssh.Host, ssh.Port.ToString(), ssh.User, fingerprint!,
                             ipCertificate ? publicIp : domain, port, allow, socksEnabled ? socksPort : null, ipCertificate);
+                        if (settings.Conflicts(candidate.Id, candidate.Name, candidate.Endpoint)) throw new ServerOperationError("duplicate");
                         step = 3; phase = WizardPhase.Plan; error = null;
                     }
                     catch (Exception ex) { error = RemoteFailure(ex); }
@@ -610,13 +642,13 @@ public sealed partial class MainWindow
             {
                 body.Children.Add(RemoteNotice(Rc("选择需要使用此代理的应用。正在运行的应用保留当前连接，重启后应用新设置。",
                     "Select the apps that will use this proxy. Running apps keep their current connections until they are restarted."), NoticeTone.Good));
-                var choices = AssignmentRows(body, candidate!);
+                var choices = AssignmentRows(body, candidate!.Id);
                 if (error != null) AddSpaced(body, RemoteNotice(error, NoticeTone.Error));
                 AddSpaced(body, RemoteText(Rc("选择结果将写入各应用的代理设置。", "Your choices will be saved to each app's proxy settings."), 11, remoteFaint));
                 left = RemoteButton(Rc("稍后分配", "Assign later"), dialog.Close);
                 right = RemoteButton(Rc("完成并保存", "Finish and save"), () =>
                 {
-                    try { SaveAssignments(candidate!, choices); dialog.Close(); }
+                    try { SaveAssignments(candidate!.Id, choices); dialog.Close(); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = Rc("无法保存本地设置。", "Unable to save local settings."); Render(); }
                 }, DialogButtonKind.Primary, "✓");
             }
@@ -625,8 +657,10 @@ public sealed partial class MainWindow
                 body.IsEnabled = left.IsEnabled = right.IsEnabled = false;
                 AddSpaced(body, RemoteText(Rc("正在检查 SSH…", "Checking SSH…"), 11, remoteFaint));
             }
-            FrameDialog(dialog, Rc("部署 GOST 服务器", "Deploy a GOST server"),
-                Rc("SSH 完成安装后，应用直接连接 VPS 的 HTTPS 代理入口。", "After SSH finishes setup, apps connect directly to the VPS HTTPS proxy."), body, left, right, step);
+            FrameDialog(dialog, importing ? Rc("导入已有 GOST", "Import existing GOST") : Rc("部署 GOST 服务器", "Deploy a GOST server"),
+                importing ? Rc("仅保存到本机，不更改服务器。", "Save locally without changing the server.") :
+                Rc("SSH 完成安装后，应用直接连接 VPS 的 HTTPS 代理入口。", "After SSH finishes setup, apps connect directly to the VPS HTTPS proxy."),
+                body, left, right, importing && step == 4 ? 3 : step, importing);
         }
 
         async Task Work(Func<Task> operation)
@@ -667,13 +701,13 @@ public sealed partial class MainWindow
                 remoteChecks[verified.Id] = (DateTimeOffset.Now, RemoteHealth.Verified, false);
                 candidate = verified; credentials = new ServerCredentials(false, "", "", "");
                 phase = WizardPhase.Verified;
-                Build(); RestoreDraft();
+                Build();
             });
         }
 
         Render();
         ShowPrototypeDialog(dialog);
-        Build(); RestoreDraft(); SetupTray();
+        Build(); SetupTray();
     }
 
     private CheckBox RemoteCheckBox(string label, bool selected = false) => new()
@@ -714,12 +748,12 @@ public sealed partial class MainWindow
         return block;
     }
 
-    private Dictionary<string, CheckBox> AssignmentRows(Panel body, RemoteServer server)
+    private Dictionary<string, CheckBox> AssignmentRows(Panel body, Guid proxyId)
     {
         var rows = new Dictionary<string, CheckBox>();
         foreach (var app in TargetApp.All)
         {
-            var choice = RemoteCheckBox(app.Name, Profile(app.Id).RemoteProxyId == server.Id);
+            var choice = RemoteCheckBox(app.Name, settings.EffectiveId(app.Id) == proxyId);
             choice.Content = RemoteActions(RemoteVector(app.Id, ink), RemoteText(app.Name, 13, bold: true));
             var state = RemoteText(Running(app.Id) ? Rc("运行中 · 重启后生效", "Running · applies after restart") : T("NotRunning"), 11, remoteFaint);
             AddSpaced(body, new Border { Child = RemoteBetween(choice, state), BorderBrush = remoteLine, BorderThickness = new Thickness(1),
@@ -729,40 +763,40 @@ public sealed partial class MainWindow
         return rows;
     }
 
-    private void SaveAssignments(RemoteServer server, Dictionary<string, CheckBox> choices)
+    private void SaveAssignments(Guid proxyId, Dictionary<string, CheckBox> choices)
     {
         var next = settings;
         foreach (var (id, choice) in choices)
         {
-            var previous = Profile(id).RemoteProxyId;
-            Guid? selected = choice.IsChecked == true ? server.Id : previous == server.Id ? null : previous;
-            next = next.Select(id) with { RemoteProxyId = selected };
+            bool selected = choice.IsChecked == true;
+            if (selected != (settings.EffectiveId(id) == proxyId))
+                next = next.Assign(id, selected ? proxyId : Guid.Empty);
         }
         SaveRemoteSettings(next.Select(settings.SelectedApplication));
-        foreach (var id in choices.Keys) sourceDrafts.Remove(id);
         ClearResults();
     }
 
-    private void AssignServerDialog(RemoteServer server)
+    private void AssignServerDialog(RemoteServer server) => AssignProxyDialog(server.Id, server.Name);
+    private void AssignProxyDialog(Guid proxyId, string name)
     {
         var dialog = PrototypeDialog();
         var body = new StackPanel();
-        body.Children.Add(RemoteNotice(Rc("调整各应用的代理来源。取消勾选会将原先使用此服务器的应用切回已保存的手动代理。",
-            "Adjust each app's proxy source. Unchecking an assigned app restores its saved manual proxy.")));
-        var choices = AssignmentRows(body, server);
+        body.Children.Add(RemoteNotice(Rc("取消勾选后应用将变为未分配。正在运行的应用重启后生效。",
+            "Unchecking an app unassigns it. Changes apply on restart.")));
+        var choices = AssignmentRows(body, proxyId);
         var save = RemoteButton(Rc("保存分配", "Save assignments"), () =>
         {
-            try { SaveAssignments(server, choices); dialog.Close(); }
+            try { SaveAssignments(proxyId, choices); dialog.Close(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { AddSpaced(body, RemoteNotice(Rc("无法保存本地设置。", "Unable to save local settings."), NoticeTone.Error)); }
         }, DialogButtonKind.Primary);
-        FrameDialog(dialog, Rc("分配应用", "Assign apps"), server.Name, body, RemoteButton(Rc("取消", "Cancel"), dialog.Close), save);
+        FrameDialog(dialog, Rc("分配应用", "Assign apps"), name, body, RemoteButton(Rc("取消", "Cancel"), dialog.Close), save);
         ShowPrototypeDialog(dialog);
-        Build(); RestoreDraft(); SetupTray();
+        Build(); SetupTray();
     }
 
     private bool InUse(RemoteServer server) => TargetApp.All.Any(app =>
-        Profile(app.Id).RemoteProxyId == server.Id ||
+        settings.EffectiveId(app.Id) == server.Id ||
         (Running(app.Id) && launchEndpoints.GetValueOrDefault(app.Id) == server.Endpoint));
 
     private void ManageServerDialog(RemoteServer server) => ServerDialog(server, healthInitially: false);
@@ -844,7 +878,7 @@ public sealed partial class MainWindow
             Button confirm;
             if (action == ServerAction.Uninstall && InUse(server))
             {
-                var bound = TargetApp.All.Where(app => Profile(app.Id).RemoteProxyId == server.Id ||
+                var bound = TargetApp.All.Where(app => settings.EffectiveId(app.Id) == server.Id ||
                     (Running(app.Id) && launchEndpoints.GetValueOrDefault(app.Id) == server.Endpoint)).Select(a => a.Name);
                 AddSpaced(body, RemoteNotice(Rc("先为以下应用重新分配代理，并停止仍在使用此服务器的进程：",
                     "Reassign these apps and stop any processes still using the server: ") + string.Join("、", bound), NoticeTone.Warning), 0);
@@ -889,7 +923,7 @@ public sealed partial class MainWindow
                         if (action == ServerAction.Uninstall)
                         {
                             if (!reply.Has("removed")) throw new ServerOperationError("recovery");
-                            SaveRemoteSettings(settings with { RemoteServers = Servers.Where(x => x.Id != plan.Id).ToList() });
+                            SaveRemoteSettings(settings.Forget(plan.Id));
                             remoteChecks.Remove(plan.Id); working = false; dialog.Close();
                             return;
                         }
@@ -925,7 +959,7 @@ public sealed partial class MainWindow
         if (healthInitially) _ = ShowHealth(); else ShowManage();
         ShowPrototypeDialog(dialog);
         if (reassign) AssignServerDialog(server);
-        else { Build(); RestoreDraft(); SetupTray(); }
+        else { Build(); SetupTray(); }
     }
 
     private string OperationTitle(ServerAction action) => action switch

@@ -2,7 +2,6 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 require_macos
-
 # Only this generated output is replaced; never package an old bundle with stale resources.
 python3 - "$APP_PATH" <<'PY'
 from pathlib import Path
@@ -15,8 +14,8 @@ if app.exists():
 (app / 'Contents/MacOS').mkdir(parents=True)
 (app / 'Contents/Resources').mkdir()
 PY
-swiftc "${SWIFT_FLAGS[@]}" -O -parse-as-library -module-name LocalRouteLauncher \
-  "${APP_SOURCES[@]}" -framework SwiftUI -framework AppKit \
+swiftc "${SWIFT_FLAGS[@]}" -Osize -whole-module-optimization -parse-as-library -module-name LocalRouteLauncher \
+  "${RELEASE_FLAGS[@]}" "${RELEASE_SOURCES[@]}" -framework SwiftUI -framework AppKit \
   -o "$APP_PATH/Contents/MacOS/LocalRouteLauncher"
 python3 - "$APP_PATH" "$PROJECT_VERSION" <<'PY'
 from pathlib import Path
@@ -37,7 +36,9 @@ else
   bash scripts/build-icon.sh "$APP_PATH/Contents/Resources/$ICON_FILE"
 fi
 strip -S "$APP_PATH/Contents/MacOS/LocalRouteLauncher"
-codesign --force --sign - --timestamp=none "$APP_PATH"
+python3 scripts/privacy-check.py --bundle "$APP_PATH"
+bash scripts/embed-proxybridge.sh
+codesign --force --sign - --timestamp=none --options runtime "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
 python3 scripts/privacy-check.py --bundle "$APP_PATH"
 test "$(lipo -archs "$APP_PATH/Contents/MacOS/LocalRouteLauncher")" = "$MACOS_ARCH"

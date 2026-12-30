@@ -5,17 +5,18 @@ License: MIT (see LICENSE)
 
 Installation and use
 1. Drag Local Route Launcher into Applications.
-2. Keep an authorized local HTTP proxy running with its port available.
-3. The defaults are 127.0.0.1 and port 7890; save your actual proxy settings.
-4. Select ChatGPT, Antigravity App or Antigravity IDE, fully quit it, then launch it through this launcher.
+2. Add a proxy or deploy GOST in Proxy manager.
+3. Choose the default or a specific proxy for each app.
+4. Quit the target app, then open it through the launcher.
 5. Check proxy status and optionally open the local diagnostic report.
 
 Closing the main window hides the Dock icon and keeps the menu bar entry.
-Reopening the window restores the Dock icon. Quit exits only the launcher.
+Reopening the window restores the Dock icon. Gemini and Muse require macOS 14+. Quit both and approve the bundled ProxyBridge extension when prompted.
+While routing, open both through the launcher. Manually opened apps may be blocked. Stop both before quitting the launcher.
 Quit the old launcher before updating; saved settings are preserved.
 When upgrading from v1.0.0, install Local Route Launcher.app, verify it, then remove the old launcher app. Do not run both copies.
 
-Requires macOS 13+ on Apple Silicon or Intel, and a detectable compatible Electron version of the selected app.
+Requires macOS 13+ on Apple Silicon or Intel, for compatible Electron builds of ChatGPT, Antigravity App and Antigravity IDE.
 Choose the arm64 DMG for Apple M-series chips or the x86_64 DMG for Intel processors.
 Intel Macs also need an Intel or Universal target app; this launcher cannot run Apple-Silicon-only apps on Intel.
 Older native ChatGPT versions are unsupported. Choose among nine interface languages in the main window or menu panel. The choice is saved.

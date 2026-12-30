@@ -10,6 +10,23 @@ enum RenderPreviews {
         let suite = "local.chatgpt-proxy-launcher.preview.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        if CommandLine.arguments.contains("--native-clients") {
+            defaults.set("zh-Hans", forKey: "interfaceLanguage")
+            let store = LauncherStore(defaults: defaults, monitor: false, previewVersion: "1.6.0")
+            for dark in [false, true] {
+                let theme = dark ? "dark" : "light"
+                for kind in [ApplicationKind.gemini, .muse] {
+                    store.selected = kind
+                    store.current.manualScheme = .https
+                    store.current.host = "proxy.example.org"
+                    store.current.port = "8443"
+                    try render(LauncherWindow(store: store, liveChecks: false).frame(width: 865, height: 600),
+                               name: kind.rawValue + "-" + theme, dark: dark)
+                }
+                try render(MenuPanel(store: store), name: "five-app-menu-" + theme, dark: dark)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--public") {
             try renderPublicScreenshots(defaults: defaults)
             return
@@ -62,7 +79,10 @@ enum RenderPreviews {
             store.selected = .chatgpt
             store.putRemote(server)
             let model = store.current
-            model.setRemote(server)
+            try store.saveManual(id: nil, name: language == .chinese ? "本地代理" : "Local proxy",
+                                 endpoint: ProxyEndpoint(host: "127.0.0.1", port: "7890"), makeDefault: true)
+            store.select(.fixed(server.id), for: .chatgpt)
+            store.select(.fixed(server.id), for: .gemini)
             model.running = true
             model.checkedAt = checkedAt
             model.proxyOK = true; model.parameterOK = true; model.connectionOK = true
@@ -73,15 +93,16 @@ enum RenderPreviews {
             store.remoteVersionReads.insert(server.id)
             for dark in [true, false] {
                 let suffix = "\(language.rawValue)-\(dark ? "dark" : "light")"
-                try render(LauncherWindow(store: store, liveChecks: false).frame(width: 866, height: 847),
+                try render(LauncherWindow(store: store, liveChecks: false).frame(width: 1070, height: 735),
                            name: "public-window-" + suffix, dark: dark)
             }
             store.showingRemote = true
-            try render(LauncherWindow(store: store, liveChecks: false).frame(width: 866, height: 847),
+            try render(LauncherWindow(store: store, liveChecks: false).frame(width: 1070, height: 735),
                        name: "public-gost-servers-" + language.rawValue, dark: true)
-            try render(LauncherWindow(store: store, remoteDialog: .manage(server.id), liveChecks: false).frame(width: 866, height: 847),
+            try render(LauncherWindow(store: store, remoteDialog: .manage(server.id), liveChecks: false).frame(width: 1070, height: 735),
                        name: "public-gost-manage-" + language.rawValue, dark: true)
             store.removeRemote(server)
+            defaults.removeObject(forKey: ProxyLibrary.storageKey)
         }
     }
 
@@ -133,7 +154,7 @@ enum RenderPreviews {
                            name: "remote-" + name + "-" + theme, dark: dark)
             }
             store.remoteChecks[server.id] = .init(at: date, health: .stopped, stopped: true)
-            try render(LauncherWindow(store: store, remoteDialog: .manage(server.id), liveChecks: false).frame(width: 866, height: 847),
+            try render(LauncherWindow(store: store, remoteDialog: .manage(server.id), liveChecks: false).frame(width: 1070, height: 735),
                        name: "remote-manage-recent-" + theme, dark: dark)
             let states: [(String, Int, RemoteWizardDraft.Phase)] = [
                 ("connect", 1, .plan), ("fingerprint", 1, .plan), ("config", 2, .plan),

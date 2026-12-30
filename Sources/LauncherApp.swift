@@ -57,8 +57,22 @@ struct LauncherFooter: View {
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
     var targetUpdate: String? = nil
+    #if PROXY_LIBRARY
+    var store: LauncherStore
+    #else
     var remoteProfiles: [RemoteProxyProfile] = []
     @RemoteViewState private var remoteDraft: UUID?
+    private enum Source: Hashable { case manual(ProxyScheme), remote(UUID) }
+    private var source: Binding<Source> {
+        Binding(get: { remoteDraft.map(Source.remote) ?? .manual(model.manualScheme) }, set: {
+            switch $0 {
+            case .manual(let scheme): remoteDraft = nil; model.manualScheme = scheme
+            case .remote(let id): remoteDraft = id
+            }
+        })
+    }
+
+    #endif
 
     private func copy(_ zh: String, _ en: String) -> String { RemoteCopy.text(model.language, zh, en) }
 
@@ -68,7 +82,11 @@ struct LauncherView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     controlCard
+                    #if PROXY_LIBRARY
+                    LibraryPicker(store: store, model: model)
+                    #else
                     settingsCard
+                    #endif
                     diagnosticsCard
                 }.padding(.horizontal, 23).padding(.top, 23).padding(.bottom, 14)
             }
@@ -77,8 +95,10 @@ struct LauncherView: View {
         .frame(minWidth: 660, maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.canvas).tint(Palette.accent)
         .environment(\.locale, model.language.locale)
+        #if !PROXY_LIBRARY
         .onAppear { remoteDraft = model.remoteSelection }
         .onChange(of: model.remoteSelection) { remoteDraft = $0 }
+        #endif
         .alert(model.message, isPresented: $model.isError) { Button(model.text("完成"), role: .cancel) {} }
     }
 
@@ -99,7 +119,7 @@ struct LauncherView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.text("连接，从这里开始。")).font(.system(size: 18, weight: .bold)).frame(minHeight: 26.6)
-                    Text(copy("仅为兼容应用传入设置。", "Applies settings to compatible apps.")).font(.system(size: 11)).foregroundStyle(Palette.faint)
+                    Text(model.hasLaunchOnlySettings && model.isHTTPSRoute ? model.text("实验性 HTTPS 转发，部分请求仍会直连。请保持启动器运行。") : copy("仅为兼容应用传入设置。", "Applies settings to compatible apps.")).font(.system(size: 11)).foregroundStyle(Palette.faint)
                 }
                 Spacer()
                 RemoteChip(title: model.text(model.running ? "运行中" : "未运行"), tone: model.running ? .good : .neutral)
@@ -107,21 +127,25 @@ struct LauncherView: View {
             HStack(spacing: 8) {
                 HStack(spacing: 8) { RemoteGlyph(name: model.kind.symbol); Text(model.kind.name) }.font(.system(size: 13, weight: .semibold))
                 Rectangle().fill(Palette.border).frame(height: 1)
-                RemoteGlyph(name: "arrow.right").foregroundStyle(Palette.accent)
+                RemoteGlyph(name: "arrowRight").foregroundStyle(Palette.accent)
                 Text(model.endpointLabel).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Palette.accent)
                     .lineLimit(1).truncationMode(.middle).help(model.endpointLabel)
-                Text(model.isHTTPSRoute ? copy("HTTPS 代理", "HTTPS proxy") : model.text("HTTP 代理")).font(.system(size: 11)).foregroundStyle(Palette.faint)
+                if model.hasEndpoint {
+                    Text(model.isHTTPSRoute ? copy("HTTPS 代理", "HTTPS proxy") : model.text("HTTP 代理"))
+                        .font(.system(size: 11)).foregroundStyle(Palette.faint)
+                }
             }.ifNetworkDirection(true).padding(.horizontal, 10).frame(minHeight: 38)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
             HStack(spacing: 8) {
                 Button(action: model.start) { Label(model.text("启动 ChatGPT"), systemImage: "play.fill") }
-                    .buttonStyle(RemoteButtonStyle(kind: .primary, expand: true)).disabled(model.busy || model.running)
+                    .buttonStyle(RemoteButtonStyle(kind: .primary, expand: true)).disabled(model.busy || model.running || pendingSelection)
                 Button(action: model.stop) { Label(model.text("停止 ChatGPT"), systemImage: "stop.fill") }
                     .buttonStyle(RemoteButtonStyle(expand: true)).disabled(model.busy || !model.running)
             }
         }.modifier(Surface())
     }
 
+    #if !PROXY_LIBRARY
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -130,7 +154,7 @@ struct LauncherView: View {
                 Text(model.text("更改后需重新启动 ChatGPT")).font(.system(size: 11)).foregroundStyle(Palette.faint)
             }.padding(.bottom, 4)
             HStack(alignment: .bottom, spacing: 9) {
-                RemoteSelectField(label: copy("代理来源", "Proxy source"), selection: $remoteDraft, choices: sourceChoices)
+                RemoteSelectField(label: copy("代理来源", "Proxy source"), selection: source, choices: sourceChoices)
                     .layoutPriority(1).frame(minWidth: 140, maxWidth: 232)
                 if let profile = remoteProfiles.first(where: { $0.id == remoteDraft }) {
                     RemoteField(label: copy("HTTPS 代理入口", "HTTPS endpoint")) {
@@ -158,12 +182,24 @@ struct LauncherView: View {
         }.modifier(Surface()).disabled(model.busy)
     }
 
-    private var sourceChoices: [(UUID?, String)] {
-        var choices = [(UUID?.none, copy("手动代理", "Manual proxy"))] + remoteProfiles.map { (Optional($0.id), $0.name) }
+    private var sourceChoices: [(Source, String)] {
+        var choices: [(Source, String)] = model.kind.isNative
+            ? [(.manual(.http), model.hasLaunchOnlySettings ? model.text("HTTP 代理") : copy("手动代理", "Manual proxy")), (.manual(.https), copy("HTTPS 代理", "HTTPS proxy"))]
+            : [(.manual(.http), copy("手动代理", "Manual proxy"))]
+        choices += remoteProfiles.map { (.remote($0.id), $0.name) }
         if let current = remoteDraft, !remoteProfiles.contains(where: { $0.id == current }) {
-            choices.append((current, copy("远程代理已缺失", "Remote proxy missing")))
+            choices.append((.remote(current), copy("远程代理已缺失", "Remote proxy missing")))
         }
         return choices
+    }
+
+    #endif
+    private var pendingSelection: Bool {
+        #if PROXY_LIBRARY
+        return !model.canStartWithProxy
+        #else
+        return remoteDraft != model.remoteSelection
+        #endif
     }
 
     private var diagnosticsCard: some View {
@@ -172,19 +208,21 @@ struct LauncherView: View {
                 sectionLabel(model.text("连接检查"), icon: "waveform.path.ecg")
                 Spacer()
                 Button(action: model.refresh) { Label(model.text("查看代理情况"), systemImage: "arrow.clockwise") }
-                    .buttonStyle(RemoteButtonStyle(kind: .link, compact: true)).disabled(model.busy)
+                    .buttonStyle(RemoteButtonStyle(kind: .link, compact: true)).disabled(model.busy || !model.hasEndpoint)
             }.padding(.bottom, 4)
             HStack(spacing: 8) {
                 RemoteTile(label: model.text("代理连通"), value: model.proxyStatus, endpoint: model.proxyOK)
-                RemoteTile(label: model.text("启动参数"), value: model.parameterStatus)
+                RemoteTile(label: model.text(model.kind.isNative ? "启动设置" : "启动参数"), value: model.parameterStatus)
                 RemoteTile(label: model.text("实际连接"), value: model.connectionStatus)
             }
             Rectangle().fill(Palette.border).frame(height: 1).padding(.top, 1)
-            HStack {
-                Text(model.text("后台服务"))
-                Spacer()
-                Text(model.backendStatus)
-            }.font(.system(size: 11)).foregroundStyle(Palette.faint)
+            if !model.hasLaunchOnlySettings {
+                HStack {
+                    Text(model.text("后台服务"))
+                    Spacer()
+                    Text(model.backendStatus)
+                }.font(.system(size: 11)).foregroundStyle(Palette.faint)
+            }
             HStack {
                 Text(model.checkedAt.map { model.text("最近检查 ") + $0.formatted(date: .omitted, time: .standard) }
                      ?? copy("连接结果是即时快照。", "Connection results are point-in-time snapshots."))
@@ -386,7 +424,7 @@ struct LauncherWindow: View {
     private var windowContent: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text("Local Route Launcher").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Local Route Launcher").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
                 HStack { Spacer(); WindowTools(store: store) }.padding(.trailing, 13)
             }.frame(height: 48).environment(\.layoutDirection, .leftToRight)
             Rectangle().fill(Palette.border).frame(height: 1)
@@ -394,19 +432,33 @@ struct LauncherWindow: View {
                 sidebar
                 Rectangle().fill(Palette.border).frame(width: 1)
                 if store.showingRemote {
+                    #if PROXY_LIBRARY
+                    ProxyLibraryView(store: store) { remoteDialog = $0 }
+                    #else
                     RemoteProxyView(store: store) { remoteDialog = $0 }
+                    #endif
                 } else {
+                    #if PROXY_LIBRARY
+                    LauncherView(model: store.current, targetUpdate: store.targetUpdate(store.current), store: store).id(store.selected)
+                    #elseif CLASH_LAB
+                    if store.current.kind.isNative {
+                        ClashPanel(model: store.current).id(store.selected)
+                    } else {
+                        LauncherView(model: store.current, targetUpdate: store.targetUpdate(store.current), remoteProfiles: store.remoteProfiles).id(store.selected)
+                    }
+                    #else
                     LauncherView(model: store.current, targetUpdate: store.targetUpdate(store.current), remoteProfiles: store.remoteProfiles).id(store.selected)
+                    #endif
                 }
             }
         }
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 10) {
                 BrandMark(size: 35)
-                Text("Local Route\nLauncher").font(.system(size: 14, weight: .bold)).lineSpacing(-1)
+                Text("Local Route\nLauncher").font(.system(size: 14, weight: .bold)).lineSpacing(-1).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 2).padding(.top, 3).padding(.bottom, 10)
             Text(store.current.text("我的应用")).font(.system(size: 10.5)).foregroundStyle(Palette.faint)
                 .padding(.leading, 7).padding(.top, 3)
@@ -426,7 +478,7 @@ struct LauncherWindow: View {
                                 .foregroundStyle(model.running ? Palette.accent : Palette.faint)
                         }
                         Spacer(minLength: 0)
-                    }.padding(.horizontal, 10).frame(minHeight: 52.5)
+                    }.padding(.horizontal, 10).frame(minHeight: 48)
                         .background(selected ? Palette.selected : Color.clear, in: RoundedRectangle(cornerRadius: 10))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
@@ -435,9 +487,15 @@ struct LauncherWindow: View {
             Button { store.showingRemote = true } label: {
                 HStack(spacing: 10) {
                     RemoteGlyph(name: "server.rack").foregroundStyle(store.showingRemote ? Palette.accent : Palette.ink)
+                    #if PROXY_LIBRARY
+                    Text(store.libraryText("代理管理", "Proxy manager")).font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 0)
+                    Text(String(store.proxies.count)).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                    #else
                     Text(RemoteCopy.text(store.current.language, "远程代理", "Remote proxy")).font(.system(size: 13, weight: .semibold))
                     Spacer(minLength: 0)
                     Text(String(store.remoteProfiles.count)).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                    #endif
                 }.padding(.horizontal, 10).frame(minHeight: 50)
                     .background(store.showingRemote ? Palette.selected : Color.clear, in: RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
@@ -487,7 +545,7 @@ private struct MenuApplicationRow: View {
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 5) {
                     Text(model.text(model.running ? "运行中" : "未运行")).font(.system(size: 10)).foregroundStyle(model.running ? Palette.accent : .secondary)
-                    Button(model.text(model.running ? "停止" : "启动")) { model.running ? model.stop() : model.start() }.disabled(model.busy).controlSize(.small)
+                    Button(model.text(model.running ? "停止" : "启动")) { model.running ? model.stop() : model.start() }.disabled(model.busy || (!model.running && !model.canStartWithProxy)).controlSize(.small)
                 }
             }
             if model.busy || model.isError {
@@ -501,7 +559,7 @@ struct MenuPanel: View {
     @ObservedObject var store: LauncherStore
     var showMain: () -> Void = {}
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 9) {
                 BrandMark(size: 30)
                 Text("Local Route\nLauncher").font(.system(size: 12, weight: .semibold)).fixedSize(horizontal: true, vertical: true)
@@ -510,7 +568,19 @@ struct MenuPanel: View {
             }
             ForEach(ApplicationKind.allCases) { kind in
                 Divider()
+                #if CLASH_LAB
+                if kind.isNative {
+                    ClashMenuRow(model: store.models[kind]!) {
+                        store.showingRemote = false
+                        store.selected = kind
+                        showMain()
+                    }
+                } else {
+                    MenuApplicationRow(model: store.models[kind]!, targetUpdate: store.targetUpdate(store.models[kind]!))
+                }
+                #else
                 MenuApplicationRow(model: store.models[kind]!, targetUpdate: store.targetUpdate(store.models[kind]!))
+                #endif
             }
             Divider()
             HStack(spacing: 8) {
@@ -588,12 +658,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var mainWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if CLASH_LAB
+        ClashController.shared.observe()
+        #endif
         showMainWindow()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         showMainWindow()
         return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if EMBEDDED_BRIDGE
+        return EmbeddedRoutes.shared.terminate()
+        #elseif CLASH_LAB
+        return ClashController.shared.terminate()
+        #else
+        if ApplicationControl.temporaryConfigActive || store.models.values.contains(where: { $0.kind.isNative && $0.busy }) {
+            return .terminateCancel
+        }
+        let active = ApplicationKind.allCases.filter { store.models[$0]?.usesRelay == true }
+        guard !active.isEmpty else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = store.current.text("退出将断开 %@ 的 HTTPS 代理。", active.map(\.name).joined(separator: ", "))
+        alert.addButton(withTitle: store.current.text("取消"))
+        alert.addButton(withTitle: store.current.text("退出"))
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -657,16 +749,17 @@ private struct LauncherScenes: Scene {
     let showMain: () -> Void
 
     var body: some Scene {
-        // Keep the SwiftUI command groups. AppKit owns the single main window.
-        Settings { EmptyView() }.commands {
-            LauncherCommands(model: store.current, showMain: showMain) { Task { await store.checkTargetUpdates() } }
-        }
+        // Attach commands to the actual scene. An empty Settings scene can
+        // present a second, blank window at launch on macOS 27.
         MenuBarExtra {
             MenuPanel(store: store, showMain: showMain)
         } label: {
             Image(systemName: BrandIdentity.menuSymbolName)
                 .accessibilityLabel(store.anyRunning ? store.current.text("Local Route Launcher：运行中") : store.current.text("Local Route Launcher：未运行"))
         }.menuBarExtraStyle(.window)
+        .commands {
+            LauncherCommands(model: store.current, showMain: showMain) { Task { await store.checkTargetUpdates() } }
+        }
     }
 }
 

@@ -26,7 +26,7 @@ enum RemoteProxyError: Error {
         case .missingResource: copy = ("缺少 GOST 部署组件。请重新安装启动器。", "The GOST deployment resource is missing. Reinstall the launcher.")
         case .proxyFailed: copy = ("代理转发验证失败。服务器已回滚本次变更。请检查证书、云安全组和允许来源后重试。", "Proxy forwarding verification failed. The server rolled back the change. Check the certificate, cloud firewall and allowed source before retrying.")
         case .recoveryRequired: copy = ("无法确认远程操作结果。请恢复 SSH 连接后检查服务；未提交的安装会尝试在服务器端自动回滚。", "The remote operation could not be confirmed. Reconnect to inspect the service. An uncommitted installation attempts an automatic server-side rollback.")
-        case .alreadyConfigured: copy = ("这台服务器已添加。请在远程代理页面管理。", "This server is already configured. Manage it on the Remote Proxy page.")
+        case .alreadyConfigured: copy = ("本机已有这台服务器，请在「代理管理」中查看。", "This server is already configured. Open Proxy Manager to view it.")
         case .passwordUnavailable: copy = ("无法读取已保存的 SSH 密码，请重新输入登录凭据。", "The saved SSH password is unavailable. Enter your SSH credentials again.")
         case .rolledBack(let stage):
             return RemoteProxyError.deployment(stage).message(language) + RemoteCopy.text(language,
@@ -169,6 +169,7 @@ struct RemoteSSHAddress: Codable, Equatable {
 }
 
 struct RemoteProxySettings: Codable, Equatable {
+    static let defaultPort = "7890"
     let endpoint: ProxyEndpoint
     let allow: String
     let socksPort: Int?
@@ -380,6 +381,17 @@ struct RemoteProxyProfile: Codable, Equatable, Identifiable {
 
 struct RemoteProxyReply: Sendable {
     var events: [String]
+
+    func existingSettings(sshPort: Int) throws -> RemoteProxySettings {
+        let entries = events.filter { $0.hasPrefix("import:") }
+        guard events.contains("managed"), !events.contains("pending"), version != nil,
+              entries.count == 1 else { throw RemoteProxyError.invalidConfiguration }
+        let fields = entries[0].dropFirst("import:".count).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard fields.count == 5, ["domain", "ip"].contains(fields[4]) else { throw RemoteProxyError.invalidConfiguration }
+        return try RemoteProxySettings(host: fields[0], port: fields[1], allow: fields[2],
+                                       socksPort: fields[3] == "0" ? nil : fields[3],
+                                       useIPCertificate: fields[4] == "ip", sshPort: sshPort)
+    }
     var version: String? {
         events.first(where: { $0.hasPrefix("version:") })
             .map { String($0.dropFirst("version:".count)) }.flatMap { ReleaseVersion($0) == nil || $0.hasPrefix("v") ? nil : $0 }

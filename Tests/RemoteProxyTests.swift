@@ -13,6 +13,7 @@ enum RemoteProxyTests {
             catch { count += 1 }
         }
 
+        check(RemoteProxySettings.defaultPort == "7890", "New GOST deployments use 7890")
         let legacy = try JSONDecoder().decode(ProxyEndpoint.self, from: Data(#"{"host":"localhost","port":7890}"#.utf8))
         check(legacy.url == "http://localhost:7890", "Read a legacy endpoint without a scheme")
         let endpoint = try ProxyEndpoint(host: "Proxy.Example.COM", port: "443", scheme: .https)
@@ -84,7 +85,30 @@ enum RemoteProxyTests {
         check(restored.remoteUsers(profile).isEmpty, "Unbound profiles are eligible for removal")
         restored.current.setRemote(profile)
         check(restored.remoteUsers(profile) == [.chatgpt], "Uninstall identifies assigned users")
+        for kind in [ApplicationKind.gemini, .muse] {
+            let model = restored.models[kind]!
+            model.manualScheme = .https
+            model.host = "manual.example.org"
+            model.port = "8443"
+            model.save()
+            model.setRemote(profile)
+            let loaded = LauncherModel(defaults: defaults, monitor: false, previewVersion: "dev", kind: kind, remoteProfiles: [profile])
+            check(loaded.endpointLabel == endpoint.url && loaded.remoteSelection == profile.id, "Native managed route persists")
+            loaded.setRemote(nil)
+            check(loaded.endpointLabel == "https://manual.example.org:8443", "Native manual route preserves TLS")
+            model.setRemote(profile)
+        }
+        let socket = TCPConnection(pid: 21, route: "127.0.0.1:50123->127.0.0.1:50000")
+        var snapshot = DiagnosticSnapshot(mainPIDs: [21], configured: true, arguments: "", connections: [socket], warnings: [])
+        snapshot.relayRoutes = []
+        check(!snapshot.matches(socket, endpoint: endpoint), "Local socket without TLS reply is not a confirmed connection")
+        snapshot.relayRoutes = [socket.route]
+        check(snapshot.matches(socket, endpoint: endpoint), "Correlate an app socket with this relay")
+        let other = TCPConnection(pid: 22, route: socket.route)
+        check(!snapshot.matches(other, endpoint: endpoint), "Do not attribute another process's connection")
         restored.removeRemote(profile)
+        check(restored.models[.muse]?.isHTTPSRoute == false && restored.models[.gemini]?.isHTTPSRoute == false,
+              "Missing managed route cannot fall back to manual HTTPS")
         check(restored.remoteProfiles.isEmpty, "Removing a profile updates the list")
         check(restored.current.remoteProfile == nil && restored.current.remoteSelection == profile.id && restored.current.isError,
               "Uninstall invalidates the selected remote without silently switching routes")
@@ -119,6 +143,12 @@ enum RemoteProxyTests {
         check(RemoteProxySettings.suggestedIP(for: "vps.example.com", serverAddress: "2606:4700::1111") == "2606:4700::1111",
               "Use a public address reported by the verified SSH server")
         check(RemoteProxySettings.suggestedIP(for: "127.0.0.1", serverAddress: "127.0.0.1") == nil, "Non-public SSH address needs a manually supplied certificate identity")
+        let existing = RemoteProxyReply(events: ["managed", "version:3.3.3", "import:proxy.example.com|443|192.168.50.24/32|0|domain"])
+        let imported = try existing.existingSettings(sshPort: 22)
+        check(imported.endpoint.host == "proxy.example.com" && imported.socksPort == nil && !imported.useIPCertificate, "Import committed deployment")
+        rejects { _ = try existing.existingSettings(sshPort: 443) }
+        rejects { _ = try RemoteProxyReply(events: existing.events + ["pending"]).existingSettings(sshPort: 22) }
+        rejects { _ = try RemoteProxyReply(events: existing.events + ["import:bad"]).existingSettings(sshPort: 22) }
         let inventory = RemoteProxyReply(events: ["machine:amd64:2:1650000:2097152", "version:3.3.2", "running"])
         check(inventory.machine?.system == "Ubuntu 24.04 LTS" && inventory.machine?.specs(language: .english) == "2 vCPU · 2 GiB RAM",
               "Prefer configured firmware memory over the smaller kernel total")

@@ -75,3 +75,14 @@ The following copyright notices apply to the MIT permission and warranty terms r
 
 Remote deployment downloads checksum-verified GOST from the upstream project to the selected server.
 GOST retains its upstream MIT license. https://github.com/go-gost/gost
+
+## ProxyBridge 4.3.0 (macOS)
+
+The macOS app includes the unmodified [ProxyBridge helper and network extension](https://github.com/InterceptSuite/ProxyBridge/releases/tag/v4.3.0_Macos).
+Copyright (c) 2025 Anof-cyber/InterceptSuite. MIT license, included in ProxyBridge-LICENSE.txt.
+
+## ProxyBridge 4.4.0 and WinDivert 2.2.2-A (Windows x64)
+
+The Windows app uses the [ProxyBridge core](https://github.com/InterceptSuite/ProxyBridge/tree/v4.4.0_Windows/Windows) under the MIT license. Copyright (c) 2025 Anof-cyber/InterceptSuite. The local build omits automatic changes to Windows Firewall and limits matching to the initiating Windows account and session. The on-demand routing service installs this library with its license. See ProxyBridge-LICENSE.txt and scripts/build-windows-bridge.py.
+
+The separately distributed, unmodified WinDivert library and driver are used under LGPL v3. See WinDivert-LICENSE.txt, [source code](https://github.com/basil00/WinDivert/tree/v2.2.2) and [official binaries](https://github.com/basil00/WinDivert/releases/tag/v2.2.2). They remain replaceable components subject to Windows driver signing requirements.

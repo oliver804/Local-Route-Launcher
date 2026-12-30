@@ -109,6 +109,7 @@ def main():
         assert path.read_text().count('"https://www.clarity.ms/tag/"+i') == 1, 'Missing or duplicate Clarity script injection'
         assert path.read_text().count('})(window, document, "clarity", "script", "z5pd48bgrz");') == 1, 'Incorrect Clarity project configuration'
         if is_guide:
+            assert '7890' in path.read_text() and '8443' not in path.read_text(), 'Check default GOST HTTPS port'
             assert not page.downloads and '../#download' in page.links, 'Guide must link to its localized download picker'
         else:
             assert len(page.downloads) == len(downloads) + (0 if is_article else 1) and set(page.downloads) == downloads, 'Wrong release link'
@@ -118,7 +119,7 @@ def main():
         assert 'Local Route Launcher' in page.title, 'Search title does not identify the project'
         if not is_article and not is_guide:
             html = path.read_text()
-            assert all(term in html for term in ('ChatGPT', 'Antigravity App', 'Antigravity IDE', 'macOS', 'Windows')), 'Home page omits a supported app or platform'
+            assert all(term in html for term in ('ChatGPT', 'Antigravity App', 'Antigravity IDE', 'Gemini', 'Muse', 'macOS 14', 'Windows')), 'Home page omits a supported app or platform'
             assert 'aria-labelledby="apps-title"' in html, 'Missing supported-app overview'
             assert 'gost/' in page.links, 'Home page must link to the GOST setup guide'
         assert page.meta.get('og:title') == page.title, 'Search and sharing titles differ'

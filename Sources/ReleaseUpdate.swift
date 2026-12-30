@@ -84,6 +84,7 @@ enum TargetReleases {
     }
 
     static func googleVersion(_ html: String, kind: ApplicationKind, platform: String) -> String? {
+        guard kind == .antigravity || kind == .antigravityIDE else { return nil }
         let prefix = kind == .antigravity
             ? "https://storage.googleapis.com/antigravity-public/antigravity-hub/"
             : "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/"
@@ -142,7 +143,7 @@ enum TargetReleases {
     }
 
     static func check(_ kinds: Set<ApplicationKind>, readFeed: @escaping @Sendable (URL) async -> String? = { await TargetReleases.read($0) }) async -> [ApplicationKind: String] {
-        let googleKinds = kinds.subtracting([.chatgpt])
+        let googleKinds = kinds.intersection([.antigravity, .antigravityIDE])
         async let html = googleKinds.isEmpty ? nil : readFeed(google)
         async let xml = kinds.contains(.chatgpt) ? readFeed(openAI) : nil
         let architecture = ReleaseUpdate.MacArchitecture.current.rawValue
@@ -159,7 +160,12 @@ enum TargetReleases {
     }
 
     static func officialPage(_ kind: ApplicationKind) -> URL {
-        kind == .chatgpt ? URL(string: "https://chatgpt.com/download/")! : google
+        switch kind {
+        case .chatgpt: URL(string: "https://chatgpt.com/download/")!
+        case .gemini: URL(string: "https://gemini.google/desktop")!
+        case .muse: URL(string: "https://ai.meta.com/muse/download/")!
+        case .antigravity, .antigravityIDE: google
+        }
     }
 }
 

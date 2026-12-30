@@ -16,7 +16,7 @@ swiftc "${SWIFT_FLAGS[@]}" -parse-as-library Tests/AppLaunchTests.swift \
   -framework AppKit -framework ApplicationServices -o "$BUILD_DIR/app-launch-tests"
 "$BUILD_DIR/app-launch-tests" "$TEST_APP"
 swiftc "${SWIFT_FLAGS[@]}" -D RENDER_PREVIEWS -parse-as-library \
-  "${APP_SOURCES[@]}" Tests/DockLifecycleTests.swift \
+  "${RELEASE_FLAGS[@]}" "${RELEASE_SOURCES[@]}" Tests/DockLifecycleTests.swift \
   -framework SwiftUI -framework AppKit -o "$BUILD_DIR/dock-lifecycle-tests"
 "$BUILD_DIR/dock-lifecycle-tests"
 swiftc "${SWIFT_FLAGS[@]}" -parse-as-library Sources/BrandMark.swift Tests/MenuBarIconTests.swift \

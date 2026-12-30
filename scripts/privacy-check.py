@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Conservative release checks; do not print matching credentials or personal data."""
 import argparse
+import hashlib
 import re
 import subprocess
 import sys
@@ -27,6 +28,17 @@ EXAMPLE_IP_HOSTS = {
 APPROVED_EXAMPLE_IPS = {file: {b'192.168.50.%d' % host for host in hosts} for file, hosts in EXAMPLE_IP_HOSTS.items()}
 
 
+# The signed upstream release includes build paths, address examples and asset
+# metadata. Only these exact upstream byte sequences at these paths are exempt.
+BRIDGE_ROOT = 'Contents/Helpers/ProxyBridge.app/Contents/'
+VENDOR_HASHES = {
+    BRIDGE_ROOT + 'MacOS/ProxyBridge': '8c856069631fadb626e63c3375077413d2d35fd14d202065524690162542af6d',
+    BRIDGE_ROOT + 'Resources/Assets.car': 'd30b0ae84a965863a288423395223b4fa294776c733777b0a3103e8419d0ff13',
+    BRIDGE_ROOT + 'Library/SystemExtensions/com.interceptsuite.ProxyBridge.extension.systemextension/Contents/MacOS/com.interceptsuite.ProxyBridge.extension':
+        'd0197afa4c491fb6082feafaf344c003b1f8becaca4a741c80d92b2205f07e30',
+}
+
+
 def inspect(paths, root):
     failures = []
     for path in paths:
@@ -35,6 +47,10 @@ def inspect(paths, root):
             continue
         data = path.read_bytes()
         label = str(path.relative_to(root))
+        if label in VENDOR_HASHES:
+            if hashlib.sha256(data).hexdigest() != VENDOR_HASHES[label]:
+                failures.append((label, 'third-party component differs from pinned release'))
+            continue
         for name, pattern in PATTERNS.items():
             checked = data
             if name == 'private IPv4' and label in {'Resources/gost-deploy.sh', 'Contents/Resources/gost-deploy.sh'}:
